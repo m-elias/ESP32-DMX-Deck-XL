@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — web login (Stage 1c)
+// ESP32-DMX-Deck-XL — web login (Stage 1c)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Roles:

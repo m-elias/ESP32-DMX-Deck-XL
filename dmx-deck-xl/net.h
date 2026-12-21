@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — Wi-Fi manager (station + fallback hotspot)
+// ESP32-DMX-Deck-XL — Wi-Fi manager (station + fallback hotspot)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "app_config.h"

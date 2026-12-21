@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — DMX512 output (Stage 2a)
+// ESP32-DMX-Deck-XL — DMX512 output (Stage 2a)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Sends DMX512 through the shield's RS-485 transceiver from its own task, so

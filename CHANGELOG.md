@@ -2,6 +2,15 @@
 
 Updates over Wi-Fi keep all settings unless a version says otherwise.
 
+## Unreleased
+- Project renamed for the Stream Deck XL: **ESP32-DMX-Deck-XL**. The sketch is now
+  `dmx-deck-xl/dmx-deck-xl.ino`, and build files are named `dmx-deck-xl-<board>-<version>`.
+- New default device name `dmx-deck-xl` (`http://dmx-deck-xl.local/`), setup hotspot
+  `DMX-Deck-XL-XXXX`, page titles "DMX Deck XL". A device that already has a saved
+  name keeps it after an update over Wi-Fi.
+- Unchanged on purpose: the firmware-image marker and the sign-in cookie, so builds
+  from either project still pass the update check and nobody is signed out.
+
 ## v0.14.0
 - Combining presets. On the deck, hold a preset's key and tap others to add them
   to what's playing, or tap a lit one to take it out; on the Lights page,

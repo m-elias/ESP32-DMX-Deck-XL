@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — TP-Link Kasa "SMART" switches over KLAP v2 (e.g. HS200 hardware 5.26)
+// ESP32-DMX-Deck-XL — TP-Link Kasa "SMART" switches over KLAP v2 (e.g. HS200 hardware 5.26)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Local control with the TP-Link account's login (no cloud at run time). Only the

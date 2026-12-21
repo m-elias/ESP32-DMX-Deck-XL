@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — Stage 2a POC: DMX output with a web test page
+// ESP32-DMX-Deck-XL — Stage 2a POC: DMX output with a web test page
 // Builds on Stage 1 (Wi-Fi, firmware updates over Wi-Fi, sign-in).
 // Copyright (C) 2026 Matt Elias
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -80,11 +80,11 @@
 //  5. "Switch back" button restarts into the previous version.
 //
 // Stage 1a test plan:
-//  1. Fresh board (no saved network): hotspot "DMX-Deck-XXXX" appears
+//  1. Fresh board (no saved network): hotspot "DMX-Deck-XL-XXXX" appears
 //     (open, no password). Join it; the setup page should pop up, or
 //     open http://192.168.4.1/
 //  2. Network page: Scan, pick your Wi-Fi, enter the password, Save & connect.
-//     Rejoin your phone to that Wi-Fi and open http://dmx-deck.local/
+//     Rejoin your phone to that Wi-Fi and open http://dmx-deck-xl.local/
 //  3. Enter a wrong password: after ~30 s the hotspot comes back.
 //  4. Fix the password from the hotspot; the device joins and the hotspot
 //     shuts down once your phone leaves it.

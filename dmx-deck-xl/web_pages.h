@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — web pages (Stage 1c)
+// ESP32-DMX-Deck-XL — web pages (Stage 1c)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Arduino.h>
@@ -737,7 +737,7 @@ async function restoreBackup(f,ui){
 // Tab bar on every page (admins), operator sign-out bar, and the optional
 // pinned Wi-Fi line (per browser). Loaded with defer by every page.
 const char NAV_JS[] PROGMEM = R"rawliteral(
-// ESP32-DMX-Deck tab bar. SPDX-License-Identifier: GPL-3.0-or-later
+// ESP32-DMX-Deck-XL tab bar. SPDX-License-Identifier: GPL-3.0-or-later
 (function(){
   const TABS=[['/','Lights','Lights'],['/settings','Settings','Settings'],['/network','Network','Net'],
               ['/update','Update<span class="xl"> / Backup</span>','Update'],['/users','Users','Users'],['/diagnostics','Diagnostics','Diag']];
@@ -789,7 +789,7 @@ const char NAV_JS[] PROGMEM = R"rawliteral(
 )rawliteral";
 
 const char FADERS_JS[] PROGMEM = R"rawliteral(
-// ESP32-DMX-Deck fader strips. SPDX-License-Identifier: GPL-3.0-or-later
+// ESP32-DMX-Deck-XL fader strips. SPDX-License-Identifier: GPL-3.0-or-later
 // Strips(box, layoutBar, onChange[, follow]) -> {build(labels), set(i,v), values(), held(), lock(i,on), mark(i,cls,on),
 //   cols(), apply(), onLayout(fn)}. With follow (another Strips), rows/columns and size copy that one.
 // Like a physical fader: grab the round handle and slide it; touches elsewhere

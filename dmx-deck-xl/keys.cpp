@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — deck key images
+// ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Fonts: GNU FreeFont (FreeSansBold) as converted by Adafruit GFX, GPLv3 with

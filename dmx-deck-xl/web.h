@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — web server
+// ESP32-DMX-Deck-XL — web server
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 

@@ -1,4 +1,4 @@
-# Builds the firmware for each board listed in dmx-deck/boards.txt. Binaries are attached to the run as
+# Builds the firmware for each board listed in dmx-deck-xl/boards.txt. Binaries are attached to the run as
 # artifacts; pushing a tag like v0.1.0 also publishes them as a GitHub Release.
 name: build
 
@@ -44,7 +44,7 @@ jobs:
           VERSION="$(git describe --tags --always --dirty)"
           while read -r board; do
             [ -n "$board" ] && scripts/build.sh "$board" "$VERSION"
-          done < dmx-deck/boards.txt
+          done < dmx-deck-xl/boards.txt
           rm -rf build/tmp-*
           ls -la build
 

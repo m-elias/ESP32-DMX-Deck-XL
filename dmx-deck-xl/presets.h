@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — presets and DMX channel settings
+// ESP32-DMX-Deck-XL — presets and DMX channel settings
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // 17 presets (two deck pages: Off + 2-10, Off + 11-17). Preset 1 is Off (all zero, fixed).

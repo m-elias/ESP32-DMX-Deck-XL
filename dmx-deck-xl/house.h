@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — house lights: network wall dimmers and switches
+// ESP32-DMX-Deck-XL — house lights: network wall dimmers and switches
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The deck runs a small MQTT broker. Each house light is an ESPHome device

@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — catch-all DNS for the setup hotspot (with logging)
+// ESP32-DMX-Deck-XL — catch-all DNS for the setup hotspot (with logging)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Answers every A (IPv4) query with the hotspot IP so phones' "is there

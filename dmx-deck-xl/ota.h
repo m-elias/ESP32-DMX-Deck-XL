@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — firmware updates over Wi-Fi, with rollback
+// ESP32-DMX-Deck-XL — firmware updates over Wi-Fi, with rollback
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <Arduino.h>

@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — small SHA-1 / SHA-256 / AES-128-CBC for the Kasa KLAP protocol
+// ESP32-DMX-Deck-XL — small SHA-1 / SHA-256 / AES-128-CBC for the Kasa KLAP protocol
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Plain C++ (no Arduino), so it can be tested on a computer against python-kasa.

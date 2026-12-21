@@ -54,13 +54,13 @@ def faces():
         f = [preset(n) for n in range(1, 11)]
     f += [["Lights -\n(120%)", "#1f2a38", dim], ["Lights +\n(120%)", "#1f2a38", dim],
           ["Fade\nPreset", "#1f2a38", dim],
-          ["dmx-deck\n.local", "#1f2a38", "#ffffff"] if PAGE else (["Locked", "#9c2a1e", "#ffffff"] if LOCKED else ["Lock", "#1f2a38", "#ffffff"]),
+          ["dmx-deck-xl\n.local", "#1f2a38", "#ffffff"] if PAGE else (["Locked", "#9c2a1e", "#ffffff"] if LOCKED else ["Lock", "#1f2a38", "#ffffff"]),
           ["< Back", "#2ecc71", "#000000"] if PAGE and not CONSOLE else ["< Back" if PAGE else "More >", "#1f2a38", "#ffffff"]]
     return f
 
 API = {
-    "/api/status": {"fw": "v0.10.3", "mode": "connected", "ssid": "example-wifi", "hotspot": "DMX-Deck-8B48",
-                    "host": "dmx-deck", "ip": "192.168.12.214", "linked": True, "rssi": -62, "closesIn": 0,
+    "/api/status": {"fw": "v0.10.3", "mode": "connected", "ssid": "example-wifi", "hotspot": "DMX-Deck-XL-8B48",
+                    "host": "dmx-deck-xl", "ip": "192.168.12.214", "linked": True, "rssi": -62, "closesIn": 0,
                     "uptime": 3725, "heap": 190000, "bssid": "4E:D9:E7:F3:43:EE", "channel": 11},
     "/api/me": {"role": ROLE, "adminSet": True, "statusPublic": False, "operatorPassword": False, "sessions": 3},
     "/api/settings/dmx": SETTINGS,
@@ -121,7 +121,7 @@ def main():
         browser = p.chromium.launch(executable_path="/usr/bin/google-chrome")
         for label, vp, dpr in (("desktop", {"width": 1280, "height": 900}, 1), ("phone", {"width": 390, "height": 844}, 2)):
             ctx = browser.new_context(viewport=vp, device_scale_factor=dpr)
-            ctx.route("http://dmx-deck.local/**", handle)
+            ctx.route("http://dmx-deck-xl.local/**", handle)
             for name in pages:
                 page = ctx.new_page()
                 if os.environ.get("PIN") == "1":
@@ -131,7 +131,7 @@ def main():
                 if os.environ.get("LAYOUT"):
                     page.add_init_script("localStorage.setItem('faderLayout','%s')" % os.environ["LAYOUT"])
                 page.route_web_socket("**/ws", lambda ws: ws.send(json.dumps(WS_STATE)))
-                page.goto("http://dmx-deck.local" + PAGES[name])
+                page.goto("http://dmx-deck-xl.local" + PAGES[name])
                 if os.environ.get("EXTRA_CSS"):            # try out a style change without rebuilding
                     page.add_style_tag(content=os.environ["EXTRA_CSS"])
                 page.wait_for_timeout(700)
