@@ -17,7 +17,7 @@ namespace presets {
 constexpr int COUNT    = 17;
 constexpr int CHANNELS = 48;           // most channels (array size); channels() is how many are used
 constexpr int CHANNELS_DEFAULT = 16;
-constexpr int PRESET_NAME_MAX = 14;      // fits 2 lines on a 72 px deck key
+constexpr int PRESET_NAME_MAX = 14;      // fits 2 lines on a 96 px deck key
 constexpr int CHNAME_MAX = 12;
 constexpr uint16_t FADE_DEFAULT = 0xFFFF;   // preset uses the default fade time
 // Levels are stored past full (up to 400 %, 1020) so brightening a preset and

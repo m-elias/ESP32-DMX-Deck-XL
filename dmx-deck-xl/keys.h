@@ -1,23 +1,16 @@
 // ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Draws a square Stream Deck key (72 px on the MK.2, 96 px on the XL): the
-// preset name centred in bold, up to 3 lines, and encodes it as JPEG, the
-// format both decks take. On the XL the text is 4/3 larger (12 pt instead of
-// 9 pt), so the same number of characters fits on a key as on the MK.2.
-// The Presets page can show these images so names can be checked for fit.
+// Draws a 96x96 Stream Deck XL key: the preset name centred in 12 pt bold,
+// up to 3 lines (about 7 characters a line), and encodes it as JPEG, the
+// format the XL takes. The Presets page can show these images so names can be
+// checked for fit.
 #pragma once
 #include <Arduino.h>
 
 namespace keys {
 
-constexpr int SIZE = 72;      // MK.2 (the default)
-constexpr int SIZE_XL = 96;   // Stream Deck XL
-
-// Key size in px for the images drawn from now on: SIZE or SIZE_XL (other
-// values are ignored). Call it when a deck is connected, before drawing.
-void setSize(int px);
-int  size();
+constexpr int SIZE = 96;   // Stream Deck XL key, px
 
 enum class Look : uint8_t { Inactive, Active };
 
