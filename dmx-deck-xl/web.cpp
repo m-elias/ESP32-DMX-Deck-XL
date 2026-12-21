@@ -244,7 +244,12 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       house::set(atoi(buf + 1), atoi(eq + 1));
       return;
     }
-    if (!strcmp(buf, "p")) { deck::togglePage(); return; }       // "p=1": the other preset page (as the deck's key)
+    if (!strcmp(buf, "p")) { deck::togglePage(); return; }       // "p=1": the other deck page (as the deck's key)
+    if (!strcmp(buf, "k") || !strcmp(buf, "x")) {                 // "k=<i>": light i on/off; "x=<i>": house key i
+      if (deck::locked() && !admin) return;
+      if (buf[0] == 'k') deck::channelTap(atoi(eq + 1)); else deck::houseTap(atoi(eq + 1));
+      return;
+    }
     if (!strcmp(buf, "r")) presets::recall(atoi(eq + 1));          // "r=<preset>": recall
     else if (!strcmp(buf, "c")) presets::toggle(atoi(eq + 1));     // "c=<preset>": add to / take out of what's playing
     else if (!strcmp(buf, "m")) presets::masterStep(atoi(eq + 1)); // "m=1" / "m=-1": master step
@@ -536,13 +541,13 @@ static void addPresetRoutes() {
     }
     String fade = formArg(r, "fade"); fade.trim();
     uint16_t fadeDs = fade.isEmpty() ? presets::FADE_DEFAULT : (uint16_t)lroundf(fade.toFloat() * 10);
-    String op = formArg(r, "op");
+    String op = formArg(r, "op"), zone = formArg(r, "zone");
     String e;
     if (intArg(r, "n", 0) == 1) {               // Off: only its house lights can change (admin)
       if (auth::roleOf(r) != auth::Role::Admin) e = "Only the admin can change preset 1 (Off).";
       else if (!r->hasParam("house", true)) e = "Preset 1 (Off) can't be changed.";
     } else e = presets::save(intArg(r, "n", 0), formArg(r, "name"), lv, fadeDs,
-                             op.isEmpty() ? -1 : (op == "1"), auth::roleOf(r));
+                             op.isEmpty() ? -1 : (op == "1"), auth::roleOf(r), zone.isEmpty() ? -1 : (zone == "1"));
     if (e.isEmpty() && r->hasParam("house", true)) e = house::saveLook(intArg(r, "n", 0), formArg(r, "house"));
     // "Save faders to a preset": the house lights set by what's playing go in too
     // (as holding a preset key on the deck does).

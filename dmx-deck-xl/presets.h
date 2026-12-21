@@ -1,7 +1,10 @@
 // ESP32-DMX-Deck-XL — presets and DMX channel settings
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// 17 presets (two deck pages: Off + 2-10, Off + 11-17). Preset 1 is Off (all zero, fixed).
+// 17 presets. Preset 1 is Off (all zero, fixed). Each other preset is a scene or
+// a zone: on the deck's page 1, row 1 has Off and the first 7 scenes, row 2 the
+// first 8 zones (both in preset order). A tap on a scene plays it alone; a tap on
+// a zone adds it to what's playing, or takes it out.
 // Presets and the live faders use channels() consecutive DMX channels (1-48, default 16)
 // from the "first channel" setting. Each preset stores all 48 levels, so changing the
 // number of channels only shows or hides them (hidden channels send 0).
@@ -40,8 +43,11 @@ bool canEdit(int n, auth::Role role);
 
 // Save a preset. operatorEdit < 0 = leave unchanged (operators can't change it).
 // Returns "" or a message for the user.
+// zone: 1 = zone, 0 = scene, -1 = unchanged (admin only, like operatorEdit).
 String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
-            int operatorEdit, auth::Role role);
+            int operatorEdit, auth::Role role, int zone = -1);
+bool     isZone(int n);           // preset n is a zone (never Off)
+uint32_t zones();                 // bit n = preset n is a zone
 
 void recall(int n);               // crossfade to preset n
 // Save what's on stage now (master included) into preset n, which must be the

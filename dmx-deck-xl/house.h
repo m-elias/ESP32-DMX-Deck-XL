@@ -47,6 +47,20 @@ String stateJson();                     // [[slot,online,on,level], ...] in page
 // Live control from the page: dimmers 0-255 (0 = off), switches 0/1.
 void set(int slot, int value);
 
+// The deck's house row (8 keys): the on/off switches in page order on the first
+// keys, and all the dimmers together on the last key (e.g. "Track Left" and
+// "Track Right" -> "Track"). Without dimmers the last key takes an 8th switch.
+constexpr int DECK_KEYS = 8;
+struct DeckKey {
+  char    name[LABEL_MAX + 1];           // "" = nothing on this key
+  bool    dimmers;                       // the dimmers' key
+  bool    online;                        // (dimmers: any of them)
+  bool    on;                            // (dimmers: any of them)
+  uint8_t level;                         // dimmers: the highest level (0-255)
+};
+DeckKey deckKey(int i);
+void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
+
 // Settings (admin)
 String configJson(bool withPassword);   // broker on/off, login (password only for backups), devices
 // devs: one line per light in page order, "slot|type|node|min|name" (slot -1 = new; min 0-255, dimmers).

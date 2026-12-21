@@ -3,6 +3,18 @@
 Updates over Wi-Fi keep all settings unless a version says otherwise.
 
 ## Unreleased
+- Stream Deck XL support (USB IDs 0x006C and 0x008F, 32 keys). Two pages: presets
+  (Off + 7 scenes, 8 zones, house lights) and each light on its own key (16 DMX
+  channels, house lights). Row 4: Lights −/+, Fade, Lock, Status and the page key
+  on page 1; Lights −/+, Deck −/+, Status and the page key on page 2 (two keys on
+  each still open).
+- Presets are scenes or zones (preset editor, admin). A tap on a zone adds it to
+  what's playing or takes it out; a scene still plays alone. Presets 9–16 are
+  zones by default. Backups include it.
+- Status shows the address when pressed (name, then IP); Lock + Status at power-up
+  still resets the passwords when allowed.
+- Lights page: the same 8 × 4 keys; Edit a preset has a list for presets the deck
+  doesn't show.
 - Project renamed for the Stream Deck XL: **ESP32-DMX-Deck-XL**. The sketch is now
   `dmx-deck-xl/dmx-deck-xl.ino`, and build files are named `dmx-deck-xl-<board>-<version>`.
 - New default device name `dmx-deck-xl` (`http://dmx-deck-xl.local/`), setup hotspot
