@@ -5,7 +5,7 @@
 //   input report 0x01:    [01 00 0F 00] + 15 key states (1 = pressed),
 //                          keys numbered left to right, top to bottom
 //   output report 0x02:   1024 bytes: [02 07 key last lenLo lenHi pageLo pageHi]
-//                          + up to 1016 bytes of a 72x72 JPEG, rotated 180°
+//                          + up to 1016 bytes of a 96x96 JPEG, rotated 180°
 //   feature 0x03 0x08 n:  brightness n %          feature 0x03 0x02: reset
 //   feature 0x06 / 0x05:  serial number / firmware version (read)
 //
