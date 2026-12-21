@@ -6,9 +6,8 @@ console. An Elgato Stream Deck XL (32 keys) gives one-touch presets plus
 direct control of every stage zone and house light, and a phone-friendly web
 page mirrors the deck and handles setup.
 
-> **Work in progress:** this project is being adapted to the Stream Deck XL.
-> The layout below is planned; the firmware doesn't drive the XL yet (see
-> [Development stages](#development-stages)).
+> **Work in progress:** the XL firmware is written but hasn't run on a real
+> Stream Deck XL yet (see [Development stages](#development-stages)).
 
 When the console is switched on, the box detects its DMX at once and steps
 aside (listen-only). When the console goes quiet, the box takes over again,
@@ -120,31 +119,52 @@ strongest, and moves to a clearly stronger one if its signal gets weak.
 
 ## Using it
 
-**Stream Deck and Lights page** (same keys, kept in step; planned layout):
+**Stream Deck and Lights page** (same 32 keys, kept in step):
 
 ```
 Page 1 (Presets):
-  Off        Preset 2   Preset 3   Preset 4   Preset 5   Preset 6   Preset 7   Preset 8
-  Stage 1    Stage 2    Stage 3    Stage 4    Stage 5    Choir fill Ceiling 1  Ceiling 2
-  Under bal. Above bal. East in.   East out.  West in.   West out.  Stage wall Track
-  Lights -   Lights +   Fade       Deck -     Deck +     Lock       Status     Lights >
+  Off       Scene     Scene     Scene     Scene     Scene     Scene     Scene      first 7 scenes
+  Zone      Zone      Zone      Zone      Zone      Zone      Zone      Zone       first 8 zones
+  House     House     House     House     House     House     House     Dimmers    house lights
+  Lights -  Lights +  Fade      Zones off House off Lock      Status    Lights >
 
 Page 2 (Lights):
-  each stage zone's left light (8 keys)
-  each stage zone's right light (8 keys)
-  the 7 house switches and the track dimmers (as a pair)
-  Lights -   Lights +   Fade       Deck -     Deck +     Lock       Status     < Presets
+  Ch 1  ... Ch 8                                                                   each light on its own key
+  Ch 9  ... Ch 16
+  House     House     House     House     House     House     House     Dimmers    (same as page 1)
+  Lights -  Lights +  Revert    Undo save Deck -    Deck +    Status    < Presets
 ```
 
 <p align="center">
   <img src="docs/xl-page2-mockup.png" alt="Mock-up of the Stream Deck XL's page 2: each light on its own key" width="480">
 </p>
 
-Row 2 of page 1 drives the stage lights in left and right pairs; page 2 has
-every light on its own key (16 stage channels, 7 house switches and the track
-dimmer pair). **Lights >** and **< Presets** switch pages. Not decided yet: what a
-tap on a zone or single light does (add it to or take it out of what's playing
-is the leading idea), and where the Address information goes.
+- **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
+  the preset editor (admin). Zones have their own key colour (dark grey, amber
+  when playing). Row 1 shows Off and the first 7 scenes, row 2 the first 8 zones,
+  both in preset order; by default presets 2–8 are scenes and 9–16 zones. A tap on
+  a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
+  out. Combined presets take each channel's highest level, so a zone can bring
+  lights up but not dim or turn off what the scene has on. Presets the deck
+  can't show (more than 7 scenes or 8 zones) can still be edited from the list
+  in **Edit a preset**.
+- **Each light** (page 2): the DMX channels in use, by their names from Settings
+  (or "Ch 1"…). A tap turns the light on at full over what's playing, or off.
+- **House lights** (row 3, both pages): the on/off switches in page order, then
+  all the dimmers together on the last key (named by what their names start with,
+  e.g. "Track"; it shows their level when on). A tap toggles; the dimmers' key
+  turns them all off if any is on, else all on.
+- **Status:** shows Status, Console or Held. Press it to see how to reach the web
+  page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
+  to let in someone waiting to sign in (it flashes **Auth sign-in**).
+- **Zones off** (page 1): takes every zone out of what's playing and keeps the
+  scene (only zones playing: Off). **House off** (page 1): every house light off.
+- **Revert** (page 2): drops the changes made by hand (single lights, faders) and
+  goes back to what the playing presets set. **Undo save** (page 2): undoes the
+  last preset save, like the Lights page's button. Both are dimmed when there's
+  nothing to do.
+- **Lights >** and **< Presets** switch pages. Lights −/+ on the left and Status
+  and the page key on the right are in the same place on both pages.
 
 **Key text:** names are drawn in 12 pt bold (regular when bold doesn't fit),
 up to 3 lines of about 7 characters, on the 96 px keys.
@@ -180,11 +200,9 @@ up to 3 lines of about 7 characters, on the 96 px keys.
   full times the brightness, the rest are off (saved levels are kept for switching back). **Fade:** cycles Fast / Normal / Slow.
 - **Deck −/+:** the deck's own backlight, up to the maximum set
   in Settings (default 50 %).
-- **Lock:** hold 2 s to lock or unlock. Locked: presets, Lights −/+ and Fade do
-  nothing on the deck and for operators on the web. Admins can unlock from
+- **Lock:** hold 2 s to lock or unlock. Locked: presets, lights, house lights,
+  Lights −/+ and Fade do nothing on the deck and for operators on the web. Admins can unlock from
   the Lights page. Survives a restart.
-- **Status:** flashes **Auth sign-in** while someone waits to sign in (press it to
-  let them in). Console and held states show on the preset keys and the Lights page.
 - When the console stops sending, the deck blinks its backlight as it takes over.
 
 **Settings** (admin): DMX (first channel, number of channels 1–48, default 16;
@@ -257,8 +275,8 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 
 **Forgotten admin password:** re-flash over USB and restore a backup. Or,
 if an admin turned on **Settings › Stream Deck › Allow password reset from
-the deck**: hold **Lock + Status** while switching the device on, for about
-15 s (the key pair for the XL is still to be confirmed). That clears the passwords; Wi-Fi, presets and settings stay.
+the deck**: hold **Lock + Status** (page 1) while switching the device on, for about
+15 s. That clears the passwords; Wi-Fi, presets and settings stay.
 (The board's BOOT button does the same if you can reach it: hold 10–30 s
 to clear passwords, 30 s for a factory reset.)
 
@@ -288,8 +306,9 @@ firmware doesn't know is ignored; a setting it has never saved uses its default.
 2. DMX send/listen, automatic console hand-off, presets and fades ✅
 3. Stream Deck over USB host on the ESP32-S3 ✅
 4. Lock key, soft start, channel maximums, undo ✅
-5. Stream Deck XL ← **now**: 32 keys, 96 px key images with 12 pt text (started),
-   the two-page layout above, zone and single-light keys
+5. Stream Deck XL ← **now**: 32 keys, 96 px key images with 12 pt text, the
+   two-page layout above with zones, single lights and house lights (written; to
+   test on the real deck, including the key order)
 6. Venue testing and soak test, then v1.0
 
 ## Licence

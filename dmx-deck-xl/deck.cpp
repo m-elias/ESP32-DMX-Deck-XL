@@ -1,9 +1,9 @@
-// ESP32-DMX-Deck-XL — Elgato Stream Deck MK.2 over USB host (ESP32-S3 only)
+// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host (ESP32-S3 only)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// MK.2 protocol (same as the Stream Deck "Original V2"), HID:
-//   input report 0x01:    [01 00 0F 00] + 15 key states (1 = pressed),
-//                          keys numbered left to right, top to bottom
+// Stream Deck XL protocol (Elgato's HID reference; the same commands as the MK.2):
+//   input report 0x01:    [01 00 20 00] + 32 key states (1 = pressed),
+//                          keys numbered left to right, top to bottom (8 x 4)
 //   output report 0x02:   1024 bytes: [02 07 key last lenLo lenHi pageLo pageHi]
 //                          + up to 1016 bytes of a 96x96 JPEG, rotated 180°
 //   feature 0x03 0x08 n:  brightness n %          feature 0x03 0x02: reset
@@ -23,6 +23,7 @@
 #include "dmx.h"
 #include "auth.h"
 #include "keys.h"
+#include "house.h"
 
 namespace deck {
 
@@ -34,7 +35,7 @@ static std::atomic<bool> s_resetAllowed{false};
 static std::atomic<bool> s_locked{false};
 static std::atomic<bool> s_lockHolding{false};
 static std::atomic<bool> s_redrawAll{false};
-// Active preset key held: SAVE_HOLD_MS (3 s) saves the stage (master included) into the preset.
+// Preset key held: SAVE_HOLD_MS (3 s) saves the stage (master included) into the preset.
 static constexpr uint32_t SAVE_HOLD_MS = 3000;
 static constexpr uint32_t HOLD_SHOW_MS = 400;    // "Hold" (and the fill) from here
 static std::atomic<int>  s_presetHoldKey{-1};       // key being held (its recall waits for release)
@@ -43,10 +44,8 @@ static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key 
 static std::atomic<int>  s_savedKey{-1};
 static std::atomic<uint32_t> s_savedAt{0};
 static std::atomic<int>  s_undoneKey{-1};
-// Preset pages. Page 1: Off and presets 2-10 on the top two rows. Page 2: Off,
-// presets 11-17 and Keys -/+. Lights -/+, Fade, Lock and More/Back are on the bottom
-// row of both. Stays on a page until switched.
-static std::atomic<int>  s_page{0};       // key look changed: send all 15 again     // Lock key held, not yet 2 s (deck shows "Hold")
+// Page 1 (presets) or page 2 (each light). Stays on a page until switched.
+static std::atomic<int>  s_page{0};
 
 static void loadBrightness() {
   prefs.begin("deck", false);
@@ -62,26 +61,47 @@ void setKeyCorner(int px) { keys::setCorner(px); prefs.putInt("corner", keys::co
 
 int  page() { return s_page; }
 void togglePage() { s_page = s_page ? 0 : 1; }
-enum Role { R_PRESET, R_LIGHTS_DOWN, R_LIGHTS_UP, R_KEYS_DOWN, R_KEYS_UP, R_FADE, R_LOCK, R_ADDR, R_PAGE };
-static std::atomic<uint32_t> s_ipUntil{0};    // Address key: show the IP until then
-static Role roleOf(int k) {
-  switch (k) {
-    case 10: return R_LIGHTS_DOWN;
-    case 11: return R_LIGHTS_UP;
-    case 12: return R_FADE;
-    case 13: return s_page ? R_ADDR : R_LOCK;   // page 2: the device's address instead
-    case 14: return R_PAGE;
-    case 8:  return s_page ? R_KEYS_DOWN : R_PRESET;
-    case 9:  return s_page ? R_KEYS_UP : R_PRESET;
-    default: return R_PRESET;
-  }
+
+// ---- layout -----------------------------------------------------------------
+// 4 rows of 8. Key k: row k / 8, column k % 8 (left to right, top row first).
+//   Page 1  row 1: Off + the first 7 scenes      row 2: the first 8 zones
+//   Page 2  rows 1-2: DMX channels 1-16 (each light on its own key)
+//   Both    row 3: house lights (switches, then the dimmers together)
+//           row 4: the command keys below
+enum Role : uint8_t { R_NONE, R_PRESET, R_CHANNEL, R_HOUSE,
+                      R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_DECK_DOWN, R_DECK_UP, R_LOCK, R_STATUS, R_PAGE,
+                      R_ZONES_OFF, R_HOUSE_OFF, R_REVERT, R_UNDO };
+// Row 4. Lights -/+ on the left and Status + the page key on the right of both pages.
+static const Role ROW4[2][COLS] = {
+  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_ZONES_OFF, R_HOUSE_OFF, R_LOCK, R_STATUS, R_PAGE },
+  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_REVERT, R_UNDO, R_DECK_DOWN, R_DECK_UP, R_STATUS, R_PAGE },
+};
+static int keyOf(int page, Role r) {          // where a row-4 key is on a page, -1 = not there
+  for (int c = 0; c < COLS; c++) if (ROW4[page][c] == r) return 3 * COLS + c;
+  return -1;
 }
-int  presetForKey(int k) { return k <= 0 ? 1 : (s_page ? 10 + k : 1 + k); }
-static bool onOtherPage(int n) { return n >= 2 && (n >= 11) != (s_page == 1); }
-static bool anyOnOtherPage() {   // something playing that this page doesn't show
-  for (int n = 2; n <= presets::COUNT; n++) if (presets::playing(n) && onOtherPage(n)) return true;
-  return false;
+static std::atomic<uint32_t> s_addrUntil{0};  // Status key: show the address until then
+
+static Role roleOf(int k, int page) {
+  if (k < 0 || k >= KEYS) return R_NONE;
+  const int row = k / COLS;
+  if (row == 3) return ROW4[page ? 1 : 0][k % COLS];
+  if (row == 2) return R_HOUSE;
+  if (page) return k < presets::channels() ? R_CHANNEL : R_NONE;
+  return presetForKey(k, 0) ? R_PRESET : R_NONE;
 }
+static Role roleOf(int k) { return roleOf(k, s_page); }
+
+int presetForKey(int k, int page) {
+  if (page || k < 0 || k >= 2 * COLS) return 0;
+  const bool zoneRow = k >= COLS;
+  int want = k % COLS;                        // the how-manyth on its row
+  if (!zoneRow) { if (want == 0) return 1; want--; }      // row 1 starts with Off
+  for (int n = 2; n <= presets::COUNT; n++)
+    if (presets::isZone(n) == zoneRow && want-- == 0) return n;
+  return 0;
+}
+int presetForKey(int k) { return presetForKey(k, s_page); }
 
 bool locked() { return s_locked; }
 void setLocked(bool on, const char *where) {
@@ -106,11 +126,18 @@ void brightnessStep(int dir) {
   prefs.putInt("bright", b);
 }
 
-constexpr int KEYS = 15;
+// Each light on its own key (page 2): on at full over what's playing, or off.
+void channelTap(int i) {
+  if (i < 0 || i >= presets::channels() || dmx::mode() == dmx::Mode::Console) return;
+  presets::liveSet(i, dmx::get(presets::firstChannel() + i) ? 0 : 255);
+}
+void houseTap(int i) { house::deckTap(i); }
+
 uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown on Status)
 
-
-constexpr uint32_t FN_BG = 0x1F2A38, DIM = 0x4A4F57;
+constexpr uint32_t FN_BG = 0x1F2A38, NAV_BG = 0x2F4A6B, DIM = 0x4A4F57;
+constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // zones, lights, house: off
+constexpr uint32_t LIT_BG = 0xF0B429, HOUSE_BG = 0xFFF1CC;          // ... on
 
 static void fmtDs(char *out, size_t n, uint16_t ds) {
   if (ds % 10) snprintf(out, n, "%u.%u s", ds / 10, ds % 10); else snprintf(out, n, "%u s", ds / 10);
@@ -121,8 +148,10 @@ Face faceFor(int k, bool web) {
   const bool con = dmx::mode() == dmx::Mode::Console;
   const bool lk = s_locked && !web;     // the web page greys these itself, for operators only
   const Role r = roleOf(k);
+  if (r == R_NONE) { f.text[0] = 0; return f; }
   if (r == R_PRESET) {
     const int n = presetForKey(k);
+    const bool zone = presets::isZone(n);
     strlcpy(f.text, presets::get(n).name, sizeof(f.text));
     if (!web && s_presetHolding && s_presetHoldKey == k) {
       // The hold's progress, visible round a finger: saving fills the key from
@@ -147,11 +176,33 @@ Face faceFor(int k, bool web) {
       f.fg = flash ? 0x000000 : 0xFFFFFF;
       return f;
     }
+    if (zone) { f.bg = OFF_BG; f.fg = OFF_FG; }      // zones: their own colour, to tell them from scenes
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
-    // Changed by hand since it was recalled: the same purple as "Manual" on
-    // the Status key (holding it saves the changes into it).
+    // Changed by hand since it was recalled: the same purple as "Manual" (holding
+    // it saves the changes into it).
     else if (presets::playing(n) && presets::manual()) { f.bg = 0x5B3F8C; f.fg = 0xFFFFFF; }
-    else if (presets::playing(n)) { f.bg = 0x2ECC71; f.fg = 0x000000; }   // every preset playing (combined too)
+    else if (presets::playing(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
+    return f;
+  }
+  if (r == R_CHANNEL) {
+    // Name from Settings (or "Ch 5"); lit while it's on.
+    String nm = presets::channelName(k);
+    if (nm.isEmpty()) nm = "Ch " + String(k + 1);
+    strlcpy(f.text, nm.c_str(), sizeof(f.text));
+    const bool on = dmx::get(presets::firstChannel() + k) > 0;
+    f.bg = on ? LIT_BG : OFF_BG; f.fg = on ? 0x000000 : OFF_FG;
+    if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
+    return f;
+  }
+  if (r == R_HOUSE) {
+    const house::DeckKey h = house::deckKey(k % COLS);
+    if (!h.name[0]) { f.text[0] = 0; return f; }
+    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, (h.level * 100 + 127) / 255);
+    else strlcpy(f.text, h.name, sizeof(f.text));
+    if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
+    else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
+    else { f.bg = OFF_BG; f.fg = OFF_FG; }
+    if (lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     return f;
   }
   f.bg = FN_BG;
@@ -165,9 +216,9 @@ Face faceFor(int k, bool web) {
       if (presets::grandMaster() && !con) { f.bg = 0x8A4500; f.fg = 0xFFFFFF; }
       if (con || lk) f.fg = DIM;
       break;
-    case R_KEYS_DOWN: case R_KEYS_UP:
-      // The deck's own backlight: "Keys -\n50%"
-      snprintf(f.text, sizeof(f.text), "Keys %c\n%d%%", r == R_KEYS_DOWN ? '-' : '+', (int)s_bright);
+    case R_DECK_DOWN: case R_DECK_UP:
+      // The deck's own backlight: "Deck -\n50%"
+      snprintf(f.text, sizeof(f.text), "Deck %c\n%d%%", r == R_DECK_DOWN ? '-' : '+', (int)s_bright);
       break;
     case R_FADE: {
       char t[12];
@@ -177,60 +228,92 @@ Face faceFor(int k, bool web) {
       if (con || lk) f.fg = DIM;
       break;
     }
-    case R_ADDR: {
-      // How to reach the device: its name, or (pressed) its IP for 5 s; no Wi-Fi: the hotspot.
-      const bool wifi = WiFi.status() == WL_CONNECTED;
-      if (!wifi) {                                                         // "Hotspot" / "DMX-Deck-XL" / "-8B48"
-        const String h = net::hotspotSsid(); const int d = h.lastIndexOf('-');
-        if (d > 0) snprintf(f.text, sizeof(f.text), "Hotspot\n%s\n%s", h.substring(0, d).c_str(), h.substring(d).c_str());
-        else snprintf(f.text, sizeof(f.text), "Hotspot\n%s", h.c_str());
-      }
-      else if (!web && (int32_t)(s_ipUntil - millis()) > 0) {
-        const String ip = net::ip().toString();
-        const int cut = ip.lastIndexOf('.', ip.lastIndexOf('.') - 1);    // "192.168." / "12.206"
-        snprintf(f.text, sizeof(f.text), "%s\n%s", ip.substring(0, cut + 1).c_str(), ip.substring(cut + 1).c_str());
-      } else snprintf(f.text, sizeof(f.text), "%s\n.local", net::hostname().c_str());
-      break;
-    }
     case R_LOCK:
       if (!web && s_lockHolding) strlcpy(f.text, "Hold", sizeof(f.text));     // keep holding: 2 s
       else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
       else strlcpy(f.text, "Lock", sizeof(f.text));
       break;
-    default:
-      // R_PAGE. Approving and the passwords message are for the person at the deck;
+    case R_PAGE:
+      strlcpy(f.text, s_page ? "< Presets" : "Lights >", sizeof(f.text));
+      f.bg = NAV_BG;
+      break;
+    // Dimmed when there's nothing for them to do.
+    case R_ZONES_OFF:
+      strlcpy(f.text, "Zones\noff", sizeof(f.text));
+      if (con || lk || !presets::anyZonePlaying()) f.fg = DIM;
+      break;
+    case R_HOUSE_OFF:
+      strlcpy(f.text, "House\noff", sizeof(f.text));
+      if (lk || !house::anyOn()) f.fg = DIM;
+      break;
+    case R_REVERT:
+      strlcpy(f.text, "Revert", sizeof(f.text));
+      if (con || lk || !presets::manual()) f.fg = DIM;
+      break;
+    case R_UNDO:
+      strlcpy(f.text, "Undo\nsave", sizeof(f.text));
+      if (con || lk || !presets::undoPreset()) f.fg = DIM;
+      break;
+    default: {
+      // R_STATUS. Approving and the passwords message are for the person at the deck;
       // the web page keeps showing the usual state on this key.
+      const int32_t addrLeft = (int32_t)(s_addrUntil - millis());
       if (!web && s_clearedAt && millis() - s_clearedAt < 4000) { strlcpy(f.text, "Logins\ncleared", sizeof(f.text)); f.bg = 0x8E2B22; }
       else if (!web && auth::approvalPending()) {  // someone is waiting to sign in: flash, press to allow
         strlcpy(f.text, "Auth\nsign-in", sizeof(f.text));
         f.bg = (millis() / 1000) % 2 ? FN_BG : 0x1E7A46;   // green 1 s of every 2 s
       }
-      else {
-        // Preset pages: "More >" shows presets 11-17, "< Back" presets 2-10. Green when
-        // the active preset is on the other page, so it's never out of sight.
-        strlcpy(f.text, s_page ? "< Back" : "More >", sizeof(f.text));
-        if (anyOnOtherPage() && !con) {
-          f.bg = presets::manual() ? 0x5B3F8C : 0x2ECC71; f.fg = presets::manual() ? 0xFFFFFF : 0x000000;
+      else if (!web && addrLeft > 0) {
+        // Pressed: how to reach the web page. With Wi-Fi: the name (3 s), then the IP (3 s);
+        // without: the setup hotspot.
+        const bool wifi = WiFi.status() == WL_CONNECTED;
+        if (!wifi) {                                                       // "Hotspot" / "DMX-Deck-XL" / "-8B48"
+          const String h = net::hotspotSsid(); const int d = h.lastIndexOf('-');
+          if (d > 0) snprintf(f.text, sizeof(f.text), "Hotspot\n%s\n%s", h.substring(0, d).c_str(), h.substring(d).c_str());
+          else snprintf(f.text, sizeof(f.text), "Hotspot\n%s", h.c_str());
+        } else if (addrLeft > 3000) snprintf(f.text, sizeof(f.text), "%s\n.local", net::hostname().c_str());
+        else {
+          const String ip = net::ip().toString();
+          const int cut = ip.lastIndexOf('.', ip.lastIndexOf('.') - 1);    // "192.168." / "12.206"
+          snprintf(f.text, sizeof(f.text), "%s\n%s", ip.substring(0, cut + 1).c_str(), ip.substring(cut + 1).c_str());
         }
       }
+      else if (con) { strlcpy(f.text, "Console", sizeof(f.text)); f.bg = 0xB9770E; }
+      else if (presets::held()) strlcpy(f.text, "Held", sizeof(f.text));
+      else strlcpy(f.text, "Status", sizeof(f.text));
       break;
+    }
   }
   return f;
 }
 
-// The 15 faces as JSON for the web pages: [["text","#bg","#fg"],...]. The
-// Presets page draws its keys from these, so it always matches the deck.
+static const char *roleCode(Role r) {
+  switch (r) {
+    case R_PRESET: return "s"; case R_CHANNEL: return "c"; case R_HOUSE: return "h";
+    case R_LIGHTS_DOWN: return "m-"; case R_LIGHTS_UP: return "m+"; case R_FADE: return "fade";
+    case R_DECK_DOWN: return "b-"; case R_DECK_UP: return "b+"; case R_LOCK: return "lock";
+    case R_STATUS: return "st"; case R_PAGE: return "pg";
+    case R_ZONES_OFF: return "zo"; case R_HOUSE_OFF: return "ho"; case R_REVERT: return "rv"; case R_UNDO: return "un";
+    default: return "";
+  }
+}
+
+// The faces as JSON for the web pages: [["text","#bg","#fg","role",arg],...], arg =
+// the preset (s), channel index (c) or house key (h). The Lights page draws its keys
+// from these, so it always matches the deck.
 String facesJson() {
   String j = "[";
-  char c[24];
+  char c[48];
   for (int k = 0; k < KEYS; k++) {
     const Face f = faceFor(k, true);
+    const Role r = roleOf(k);
     j += k ? ",[\"" : "[\"";
     for (const char *t = f.text; *t; t++) {
       if (*t == '\n') j += "\\n";
       else { if (*t == '"' || *t == '\\') j += '\\'; j += *t; }
     }
-    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\"]", (unsigned long)f.bg, (unsigned long)f.fg);
+    const int arg = r == R_PRESET ? presetForKey(k) : r == R_CHANNEL ? k : r == R_HOUSE ? k % COLS : 0;
+    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg);
     j += c;
   }
   return j + "]";
@@ -306,8 +389,7 @@ static int idfLog(const char *fmt, va_list ap) {
 constexpr uint16_t VID = 0x0FD9;
 struct Model { uint16_t pid; const char *name; };
 static const Model MODELS[] = {
-  { 0x0080, "Stream Deck MK.2" }, { 0x00A5, "Stream Deck MK.2" }, { 0x00B9, "Stream Deck MK.2" },
-  { 0x006D, "Stream Deck (V2)" },
+  { 0x006C, "Stream Deck XL" }, { 0x008F, "Stream Deck XL" },     // original (2019) and 2022 models
 };
 static Face s_sent[KEYS];
 static bool s_sentOk[KEYS];
@@ -329,7 +411,7 @@ static const char *stateName(State s) {
 static std::mutex        infoMtx;
 static String            s_model, s_serial, s_fw, s_msg, s_pid;
 static std::atomic<State> s_state{State::Starting};
-static std::atomic<uint16_t> s_keysDown{0};
+static std::atomic<uint32_t> s_keysDown{0};
 static std::atomic<uint32_t> s_presses{0};
 static std::atomic<int>      s_lastKey{-1};
 static std::atomic<uint32_t> s_keyMs{0}, s_fullMs{0}, s_errors{0}, s_lastJpg{0};
@@ -352,7 +434,7 @@ static SemaphoreHandle_t s_outDone, s_ctlDone;
 static std::atomic<bool> s_ready{false}, s_inBusy{false}, s_pollKeys{false};
 extern uint32_t s_clearedAt;
 static TaskHandle_t s_clientTask = nullptr;
-static uint16_t s_prevKeys = 0;
+static uint32_t s_prevKeys = 0;
 
 static void clientCb(const usb_host_client_event_msg_t *msg, void *) {
   Event e{};
@@ -428,12 +510,12 @@ static const char *statusName(int st) {
   return st >= 0 && st < 8 ? N[st] : "?";
 }
 
-// Key report [01 00 0F 00 k1..k15]: compare with the last one, queue each new press.
+// Key report [01 00 20 00 k1..k32]: compare with the last one, queue each new press.
 static void processKeys(const uint8_t *d, int len) {
   if (len < 4 + KEYS || d[0] != 0x01) return;
-  uint16_t now = 0;
+  uint32_t now = 0;
   for (int k = 0; k < KEYS; k++) if (d[4 + k]) now |= 1u << k;
-  const uint16_t pressed = now & ~s_prevKeys;
+  const uint32_t pressed = now & ~s_prevKeys;
   s_prevKeys = now; s_keysDown = now;
   for (int k = 0; k < KEYS; k++) if (pressed & (1u << k)) { Event e{Ev::Key, (uint8_t)k}; xQueueSend(s_events, &e, 0); }
 }
@@ -534,8 +616,8 @@ static bool openDevice(uint8_t addr) {
   if (dd->idVendor == VID) for (const Model &x : MODELS) if (x.pid == dd->idProduct) m = &x;
   if (!m) {
     char v[40]; snprintf(v, sizeof(v), "USB device %04x:%04x", dd->idVendor, dd->idProduct);
-    logf("%s is not a Stream Deck MK.2; ignoring it", v);
-    setInfo(State::Other, String(v) + " isn't a Stream Deck MK.2");
+    logf("%s is not a Stream Deck XL; ignoring it", v);
+    setInfo(State::Other, String(v) + " isn't a Stream Deck XL");
     usb_host_device_close(s_client, s_dev); s_dev = nullptr;
     return false;
   }
@@ -554,7 +636,7 @@ static bool openDevice(uint8_t addr) {
     int off = 0;
     const usb_ep_desc_t *ep = usb_parse_endpoint_descriptor_by_index(intf, i, cd->wTotalLength, &off);
     if (!ep || (ep->bmAttributes & 0x03) != 0x03) continue;  // interrupt endpoints only
-    // The MK.2 describes its interrupt endpoints as 512-byte packets even at
+    // The MK.2 described its interrupt endpoints as 512-byte packets even at
     // full speed, where the limit is 64 (the S3's USB is full speed only).
     // The host library then refuses them. Linux fixes this the same way:
     // treat it as 64. The descriptor is the library's copy in RAM.
@@ -588,7 +670,7 @@ static bool openDevice(uint8_t addr) {
   logf("%s (pid %s) on address %d, interface %d, IN 0x%02x (%d B), OUT 0x%02x", m->name, pid, addr, s_ifc, s_epIn,
        inEp ? inEp->wMaxPacketSize & 0x7FF : 0, s_epOut);
 
-  uint8_t buf[32];                   // (no deck reset: all 15 keys are drawn right away anyway)
+  uint8_t buf[32];                   // (no deck reset: every key is drawn right away anyway)
   String serial, fw;
   memset(buf, 0, sizeof(buf)); if (getFeature(0x06, buf, 32)) serial = reportString(buf + 2, 30);
   memset(buf, 0, sizeof(buf)); if (getFeature(0x05, buf, 32)) fw = reportString(buf + 6, 26);
@@ -639,7 +721,7 @@ static void onKey(int k) {
   s_presses++; s_lastKey = k;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const Role r = roleOf(k);
-  if (s_locked && !(r == R_KEYS_DOWN || r == R_KEYS_UP || r == R_ADDR || r == R_PAGE)) return;   // locked: Keys -/+, Address, More/Back
+  if (s_locked && !(r == R_DECK_DOWN || r == R_DECK_UP || r == R_STATUS || r == R_PAGE || r == R_LOCK)) return;   // locked
   if (r == R_PRESET) {
     const int n = presetForKey(k);
     // Another preset key held down (not Off): it works as Shift, and this one is
@@ -654,24 +736,32 @@ static void onKey(int k) {
         return;
       }
     }
-    // Any preset but Off: wait for release. A tap plays it (alone); held 3 s saves
-    // what's playing into it; let go in between = nothing. Off plays at once.
+    // Any preset but Off: wait for release. A tap plays a scene alone, or adds a zone
+    // to what's playing (takes it out if it's in); held 3 s saves what's playing into
+    // it; let go in between = nothing. Off plays at once.
     if (!con && n >= 2) { s_presetHoldKey = k; return; }
     presets::recall(n);                                             // ignored while the console is in control
   }
+  else if (r == R_CHANNEL) channelTap(k);
+  else if (r == R_HOUSE) houseTap(k % COLS);
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
+    const int other = keyOf(s_page, r == R_LIGHTS_DOWN ? R_LIGHTS_UP : R_LIGHTS_DOWN);
     if (con) {}
-    else if (s_keysDown & (1u << (r == R_LIGHTS_DOWN ? 11 : 10))) presets::masterReset();   // both together: 100 %
+    else if (other >= 0 && (s_keysDown & (1u << other))) presets::masterReset();   // both together: 100 %
     else presets::masterStep(r == R_LIGHTS_UP ? 1 : -1);
   }
-  else if (r == R_KEYS_DOWN || r == R_KEYS_UP) brightnessStep(r == R_KEYS_UP ? 1 : -1);
+  else if (r == R_DECK_DOWN || r == R_DECK_UP) brightnessStep(r == R_DECK_UP ? 1 : -1);
   else if (r == R_FADE) { if (!con) presets::cycleFadeMode(); }
-  else if (r == R_ADDR) s_ipUntil = millis() + 5000;
-  else if (r == R_PAGE) {                                    // Status key: allow a waiting sign-in,
+  else if (r == R_STATUS) {                                  // allow a waiting sign-in, else show the address
     if (auth::approvalPending()) auth::approve("on the deck");
-    else togglePage();                                   // else switch preset pages
+    else s_addrUntil = millis() + 6000;
   }
-  // 13 Lock: held 2 s, see the deck task
+  else if (r == R_PAGE) togglePage();
+  else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
+  else if (r == R_HOUSE_OFF) house::allOff();
+  else if (r == R_REVERT) { if (!con) presets::revert(); }
+  else if (r == R_UNDO) { if (!con && presets::undoPreset()) presets::undo(auth::Role::Admin, "on the deck (Undo save)"); }
+  // Lock: held 2 s, see the deck task
 }
 
 static void deckTask(void *) {
@@ -722,8 +812,9 @@ static void deckTask(void *) {
     // enclosure: if an admin allowed it, Lock + Status held from power-up
     // (a hold starting in the first 20 s) for 10 s clears the passwords.
     static uint32_t comboAt = 0;
-    constexpr uint16_t COMBO = (1u << 13) | (1u << 14);
-    if (s_resetAllowed && (s_keysDown & COMBO) == COMBO) {
+    const int lockK = keyOf(s_page, R_LOCK), statusK = keyOf(s_page, R_STATUS);
+    const uint32_t COMBO = lockK >= 0 && statusK >= 0 ? (1u << lockK) | (1u << statusK) : 0;
+    if (s_resetAllowed && COMBO && (s_keysDown & COMBO) == COMBO) {
       if (!comboAt) comboAt = millis() < 20000 ? millis() : 1;   // too late after power-up: never
       else if (comboAt != 1 && millis() - comboAt >= 10000) {
         auth::clearPasswords("on the deck (Lock + Status held at power-up)");
@@ -734,7 +825,8 @@ static void deckTask(void *) {
     // Lock key held 2 s: lock / unlock (not with Status: that's the reset hold).
     static uint32_t lockAt = 0;
     static bool lockDone = false;
-    const bool lockDown = !s_page && (s_keysDown & (1u << 13)), statusDown = s_keysDown & (1u << 14);   // Lock is on page 1
+    const bool lockDown = lockK >= 0 && (s_keysDown & (1u << lockK));              // Lock is on page 1
+    const bool statusDown = statusK >= 0 && (s_keysDown & (1u << statusK));
     if (lockDown && !statusDown) {
       if (!lockAt) { lockAt = millis(); lockDone = false; }
       else if (!lockDone && millis() - lockAt >= 2000) { setLocked(!s_locked, "on the deck"); lockDone = true; }
@@ -762,7 +854,10 @@ static void deckTask(void *) {
         // A tap plays it. A hold let go early (the key already showed "Hold")
         // does nothing, so it doesn't count as a change on stage and a pending
         // undo stays available.
-        if (held < 400) presets::recall(presetForKey(hk));
+        if (held < 400) {
+          const int n = presetForKey(hk);
+          if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);
+        }
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
@@ -807,7 +902,7 @@ static void deckTask(void *) {
       if (uxQueueMessagesWaiting(s_events)) { allSent = false; break; }
     }
     if (!allSent) continue;
-    if (full) { full = false; s_fullMs = millis() - fullT0; logf("all 15 keys drawn in %lu ms", (unsigned long)s_fullMs); }
+    if (full) { full = false; s_fullMs = millis() - fullT0; logf("all %d keys drawn in %lu ms", KEYS, (unsigned long)s_fullMs); }
   }
 }
 
@@ -839,7 +934,7 @@ static void jsonStr(String &j, const char *k, const String &v) {
 String json() {
   String j = "{\"sup\":true,\"on\":" + String(s_ready ? "true" : "false");
   j += ",\"st\":\"" + String(stateName(s_state)) + "\",\"br\":" + String((int)s_bright);
-  j += ",\"keys\":" + String((unsigned)s_keysDown) + ",\"presses\":" + String((unsigned long)s_presses);
+  j += ",\"keys\":" + String((unsigned long)s_keysDown) + ",\"presses\":" + String((unsigned long)s_presses);
   j += ",\"last\":" + String((int)s_lastKey) + ",\"keyMs\":" + String((unsigned long)s_keyMs);
   j += ",\"fullMs\":" + String((unsigned long)s_fullMs) + ",\"jpg\":" + String((unsigned long)s_lastJpg);
   j += ",\"err\":" + String((unsigned long)s_errors) + ",\"poll\":" + String(s_pollKeys ? "true" : "false");

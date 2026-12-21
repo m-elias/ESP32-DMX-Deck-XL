@@ -14,6 +14,7 @@ static std::mutex  mtx;
 static Preset       s_preset[COUNT];
 static int         s_active = 0;           // the preset last recalled or added (lead of a combination)
 static uint32_t    s_combo = 0;            // presets playing: bit n = preset n (2+ bits = combined)
+static uint32_t    s_zones = 0;            // presets that are zones: bit n = preset n
 static inline uint32_t pbit(int n) { return 1u << n; }
 static volatile uint32_t s_version = 1;
 static int         s_first = 1;
@@ -172,6 +173,10 @@ void begin() {
     s.name[PRESET_NAME_MAX] = 0;
   }
   defaults(1, s_preset[0]);          // Off is fixed
+  // Zones: by default presets 9-16, so a new device's deck has Off + 2-8 on row 1
+  // and 9-16 on row 2.
+  uint32_t defZones = 0; for (int n = 9; n <= 16 && n <= COUNT; n++) defZones |= pbit(n);
+  s_zones = prefs.getUInt("zones", defZones) & ((pbit(COUNT + 1) - 1) & ~3u);
   s_first = prefs.getInt("first", 1);
   s_count = constrain(prefs.getInt("chcount", CHANNELS_DEFAULT), 1, CHANNELS);
   if (s_first + s_count - 1 > dmx::UNIVERSE) s_first = dmx::UNIVERSE - s_count + 1;
@@ -242,7 +247,7 @@ bool canEdit(int n, auth::Role role) {
 }
 
 String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
-            int operatorEdit, auth::Role role) {
+            int operatorEdit, auth::Role role, int zone) {
   if (n == 1) return "Preset 1 (Off) can't be changed.";
   if (n < 2 || n > COUNT) return "No such preset.";
   if (!canEdit(n, role)) return "Only the admin can edit this preset.";
@@ -257,6 +262,10 @@ String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
   for (int i = 0; i < CHANNELS; i++) s.level[i] = min(levels[i], LEVEL_MAX);
   s.fadeDs = fadeDs;
   if (operatorEdit >= 0 && role == auth::Role::Admin) s.operatorEdit = operatorEdit ? 1 : 0;
+  if (zone >= 0 && role == auth::Role::Admin && (bool)zone != isZone(n)) {
+    s_zones = zone ? s_zones | pbit(n) : s_zones & ~pbit(n);
+    prefs.putUInt("zones", s_zones);
+  }
   char key[4]; snprintf(key, sizeof(key), "s%d", n);
   prefs.putBytes(key, &s, sizeof(s));
   s_version++;
@@ -327,6 +336,21 @@ void toggle(int n) {
   }
 }
 bool playing(int n) { return n >= 1 && n <= COUNT && (s_combo & pbit(n)); }
+bool isZone(int n) { return n >= 2 && n <= COUNT && (s_zones & pbit(n)); }
+bool anyZonePlaying() { return s_combo & s_zones; }
+void zonesOff() {
+  const uint32_t m = s_combo & ~s_zones;
+  if (m == s_combo) return;                                   // no zone playing
+  if (!(m & ~pbit(1))) { recall(1); return; }                 // only zones were playing: Off
+  int lead = s_active;
+  if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
+  recallMask(m, lead);
+}
+void revert() {
+  if (!s_combo || !s_manual || s_active < 1) return;
+  recallMask(s_combo, s_active);
+}
+uint32_t zones() { return s_zones; }
 bool combined() { return s_combo & (s_combo - 1); }
 
 void saveFromStage(int n, const char *where) {
@@ -611,7 +635,7 @@ String json(auth::Role role) {
     j += "{\"n\":" + String(n) + ",\"name\":\"" + net::jsonEscape(s.name) + "\"";
     j += ",\"levels\":" + levelsJson(s.level);
     j += ",\"fade\":" + (s.fadeDs == FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
-    j += ",\"op\":" + String(s.operatorEdit ? "true" : "false");
+    j += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(isZone(n) ? "true" : "false");
     j += ",\"edit\":" + String(canEdit(n, role) ? "true" : "false") + ",\"house\":" + house::lookJson(n) +
          (n == 1 && role == auth::Role::Admin && house::any() ? ",\"hedit\":true" : "") + "}";
   }

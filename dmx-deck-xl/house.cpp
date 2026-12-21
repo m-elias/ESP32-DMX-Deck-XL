@@ -421,6 +421,79 @@ void set(int slot, int value) {
     s_base[slot] = s_master > 0 ? value * 100.0f / s_master : value;
 }
 
+// ---- the deck's house row ----
+// Slots on deck key i (switches, then the dimmers); returns how many.
+static int deckSlots(int i, int out[LIGHTS]) {
+  int o[LIGHTS]; const int n = ordered(o);
+  int sw[LIGHTS], ns = 0, dm[LIGHTS], nd = 0;
+  for (int k = 0; k < n; k++) (s_dev[o[k]].type == Dimmer ? dm[nd++] : sw[ns++]) = o[k];
+  const int swKeys = nd ? DECK_KEYS - 1 : DECK_KEYS;
+  if (i >= 0 && i < swKeys) { if (i < ns) { out[0] = sw[i]; return 1; } return 0; }
+  if (i == DECK_KEYS - 1 && nd) { memcpy(out, dm, nd * sizeof(int)); return nd; }
+  return 0;
+}
+
+DeckKey deckKey(int i) {
+  DeckKey k{};
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return k;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  if (!n) return k;
+  k.dimmers = s_dev[sl[0]].type == Dimmer;
+  strlcpy(k.name, s_dev[sl[0]].name, sizeof(k.name));
+  if (k.dimmers && n > 1) {                         // the words the dimmers' names start with alike
+    size_t len = strlen(k.name);
+    for (int j = 1; j < n; j++) {
+      size_t c = 0; const char *b = s_dev[sl[j]].name;
+      while (c < len && k.name[c] && k.name[c] == b[c]) c++;
+      len = c;
+    }
+    while (len && k.name[len - 1] != ' ' && k.name[len] && k.name[len] != ' ') len--;   // whole words only
+    while (len && k.name[len - 1] == ' ') len--;
+    if (len) k.name[len] = 0; else strlcpy(k.name, "Dimmers", sizeof(k.name));
+  }
+  for (int j = 0; j < n; j++) {
+    const Live &l = s_live[sl[j]];
+    k.online |= l.online;
+    if (l.on) { k.on = true; if (k.dimmers) k.level = max(k.level, l.level); }
+  }
+  return k;
+}
+
+void deckTap(int i) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  if (!n) return;
+  bool anyOn = false;
+  for (int j = 0; j < n; j++) anyOn |= s_live[sl[j]].on;
+  for (int j = 0; j < n; j++) {
+    const int s = sl[j];
+    const int v = anyOn ? 0 : (s_dev[s].type == Dimmer ? (s_live[s].level ? s_live[s].level : 255) : 1);
+    want(s, v > 0, v, 0);
+    if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = s_master > 0 ? v * 100.0f / s_master : v;
+  }
+  logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
+}
+
+bool anyOn() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return false;
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && s_live[s].online && s_live[s].on) return true;
+  return false;
+}
+
+void allOff() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type) continue;
+    want(s, false, 0, 0);
+    if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = 0;
+  }
+  logf("deck: all house lights off");
+}
+
 // ---- settings ----
 String configJson(bool withPassword) {
   String devs = devicesJson();
