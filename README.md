@@ -2,18 +2,22 @@
 
 A volunteer-friendly DMX lighting preset controller. An ESP32 with an
 isolated DMX shield sits in the DMX line next to an existing lighting
-console. An Elgato Stream Deck MK.2 gives one-touch preset keys, and a
-phone-friendly web page mirrors the deck and handles setup. Support for the
-32-key Stream Deck XL is in progress (see below).
+console. An Elgato Stream Deck XL (32 keys) gives one-touch presets plus
+direct control of every stage zone and house light, and a phone-friendly web
+page mirrors the deck and handles setup.
+
+> **Work in progress:** this project is being adapted to the Stream Deck XL.
+> The layout below is planned; the firmware doesn't drive the XL yet (see
+> [Development stages](#development-stages)).
 
 When the console is switched on, the box detects its DMX at once and steps
 aside (listen-only). When the console goes quiet, the box takes over again,
 holding the console's last look by default.
 
 <p align="center">
-  <img src="docs/lights-desktop.png" alt="Lights page on a desktop" width="640">
-  <img src="docs/lights-phone.png" alt="Lights page on a phone" width="200">
+  <img src="docs/xl-page1-mockup.png" alt="Mock-up of the Stream Deck XL's page 1: presets, stage zones, house lights and controls" width="640">
 </p>
+<p align="center"><em>Mock-up of page 1 (not a photo of the device), drawn with the firmware's key font and sizes.</em></p>
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -23,9 +27,8 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 |---|---|
 | [Adafruit ESP32-S3 Feather, 4 MB flash / 2 MB PSRAM (#5477)](https://www.adafruit.com/product/5477) | The board to use: its USB-C port hosts the Stream Deck |
 | [SparkFun ESP32 Thing Plus DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html) | Isolated half-duplex RS-485, XLR-3 in/out (wired in parallel). Feather-compatible pinout |
-| [Elgato Stream Deck MK.2](https://www.elgato.com/us/en/p/stream-deck-mk2-black) | 15 LCD keys, into the Feather's USB-C port (the deck's own USB-C cable works) |
-| Elgato Stream Deck XL (planned) | 32 LCD keys (8 × 4, 96 px). Support in progress: not working yet |
-| 5 V supply, **2 A or more** | Into the shield's 5 V screw terminal; powers the board and the deck. 1.2 A is not enough |
+| Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px), into the Feather's USB-C port. Support in progress |
+| 5 V supply, **2 A or more** (3 A recommended) | Into the shield's 5 V screw terminal; powers the board and the deck. 1.2 A is not enough |
 
 Any ESP32-S3 board with USB host capability will likely work, with pin
 changes in `dmx.cpp`.
@@ -59,7 +62,7 @@ and take the wing above it. The wing's RJ45 jack is too tall to go under the Fea
 ```
 dmx-deck-xl/  The firmware (one Arduino sketch; project names are in app_config.h)
 build/        Build output from scripts/build.sh (not in git)
-docs/         Screenshots for this README
+docs/         Mock-up images for this README
 tools/preview Screenshot the web pages with sample data (see its README)
 scripts/      build.sh, pinned core version, library list
 .github/      CI: builds both boards, publishes releases on v* tags
@@ -117,30 +120,34 @@ strongest, and moves to a clearly stronger one if its signal gets weak.
 
 ## Using it
 
-**Stream Deck and Lights page** (same 15 keys, kept in step):
+**Stream Deck and Lights page** (same keys, kept in step; planned layout):
 
 ```
-Page 1:   Off      Preset 2  Preset 3  Preset 4  Preset 5
-          Preset 6 Preset 7  Preset 8  Preset 9  Preset 10
-          Lights-  Lights+   Fade      Lock      More >
+Page 1 (Presets):
+  Off        Preset 2   Preset 3   Preset 4   Preset 5   Preset 6   Preset 7   Preset 8
+  Stage 1    Stage 2    Stage 3    Stage 4    Stage 5    Choir fill Ceiling 1  Ceiling 2
+  Under bal. Above bal. East in.   East out.  West in.   West out.  Stage wall Track
+  Lights -   Lights +   Fade       Deck -     Deck +     Lock       Status     Lights >
 
-Page 2:   Off      Preset 11 Preset 12 Preset 13 Preset 14
-          Preset15 Preset 16 Preset 17 Keys -    Keys +
-          Lights-  Lights+   Fade      Address   < Back
+Page 2 (Lights):
+  each stage zone's left light (8 keys)
+  each stage zone's right light (8 keys)
+  the 7 house switches and the track dimmers (as a pair)
+  Lights -   Lights +   Fade       Deck -     Deck +     Lock       Status     < Presets
 ```
 
-**More >** switches to page 2 (presets 11–17 and the deck's Keys −/+); **< Back**
-returns. Off, Lights −/+ and Fade are in the same place on both pages. Page 2's
-**Address** key shows how to reach the web page (`dmx-deck-xl` / `.local`; press it
-for the IP for 5 s; without Wi-Fi, the hotspot's name). Lock is on page 1. The
-page stays until switched, and presets keep playing when you switch; the key
-turns green when a playing preset is on the other page.
+<p align="center">
+  <img src="docs/xl-page2-mockup.png" alt="Mock-up of the Stream Deck XL's page 2: each light on its own key" width="480">
+</p>
 
-**Key text:** names are drawn in bold (regular when bold doesn't fit), up to
-3 lines; a line holds about 7 characters. On the MK.2's 72 px keys the text is
-9 pt. On the XL's 96 px keys everything is 4/3 larger (12 pt, with margins and
-rounded corners to match), so the same number of characters fits on a key, and
-names that fit on one deck fit on the other.
+Row 2 of page 1 drives the stage lights in left and right pairs; page 2 has
+every light on its own key (16 stage channels, 7 house switches and the track
+dimmer pair). **Lights >** and **< Presets** switch pages. Not decided yet: what a
+tap on a zone or single light does (add it to or take it out of what's playing
+is the leading idea), and where the Address information goes.
+
+**Key text:** names are drawn in 12 pt bold (regular when bold doesn't fit),
+up to 3 lines of about 7 characters, on the 96 px keys.
 
 - **Presets:** a tap plays the preset with its fade when you let go (playing ones are green);
   letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed.
@@ -171,22 +178,21 @@ names that fit on one deck fit on the other.
   (a grand master: the keys are orange in this mode). With it, presets only
   choose which lights are on: channels and house dimmers saved above 10 % play at
   full times the brightness, the rest are off (saved levels are kept for switching back). **Fade:** cycles Fast / Normal / Slow.
-- **Keys −/+** (page 2): the deck's own backlight, up to the maximum set
+- **Deck −/+:** the deck's own backlight, up to the maximum set
   in Settings (default 50 %).
-- **Lock** (page 1): hold 2 s to lock or unlock. Locked: presets, Lights −/+ and Fade do
+- **Lock:** hold 2 s to lock or unlock. Locked: presets, Lights −/+ and Fade do
   nothing on the deck and for operators on the web. Admins can unlock from
   the Lights page. Survives a restart.
-- **More > / < Back:** switches preset pages; flashes **Auth sign-in** while someone
-  waits to sign in (press it to let them in). Console and held states show on
-  the preset keys and the Lights page.
+- **Status:** flashes **Auth sign-in** while someone waits to sign in (press it to
+  let them in). Console and held states show on the preset keys and the Lights page.
 - When the console stops sending, the deck blinks its backlight as it takes over.
 
 **Settings** (admin): DMX (first channel, number of channels 1–48, default 16;
 changing it only shows or hides channels, presets keep their levels), fades, power-up (last preset or Off), console hand-off,
 channel names, house lights, accent colour, Stream Deck brightness limit, factory reset.
 
-**Lights page:** the deck's 15 keys, live faders and the preset editor.
-**Edit a preset**, then tap its key (use **More ▸** first for presets 11–17).
+**Lights page:** the deck's keys, live faders and the preset editor.
+**Edit a preset**, then tap its key.
 The editor has name, fade, the channel levels, house lights, **Copy from stage**
 and **Copy … from** another preset (levels and house lights). While choosing
 a preset, the other function keys are dimmed and do nothing.
@@ -251,8 +257,8 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 
 **Forgotten admin password:** re-flash over USB and restore a backup. Or,
 if an admin turned on **Settings › Stream Deck › Allow password reset from
-the deck**: hold **Lock + More** (the last two keys) while switching the device on, for about
-15 s. That clears the passwords; Wi-Fi, presets and settings stay.
+the deck**: hold **Lock + Status** while switching the device on, for about
+15 s (the key pair for the XL is still to be confirmed). That clears the passwords; Wi-Fi, presets and settings stay.
 (The board's BOOT button does the same if you can reach it: hold 10–30 s
 to clear passwords, 30 s for a factory reset.)
 
@@ -282,9 +288,9 @@ firmware doesn't know is ignored; a setting it has never saved uses its default.
 2. DMX send/listen, automatic console hand-off, presets and fades ✅
 3. Stream Deck over USB host on the ESP32-S3 ✅
 4. Lock key, soft start, channel maximums, undo ✅
-5. Venue testing and soak test ← **now**, then v1.0
-6. Stream Deck XL: 32 keys on two pages (presets, stage zones, house lights,
-   each light on its own key). Started: 96 px key images with 12 pt text
+5. Stream Deck XL ← **now**: 32 keys, 96 px key images with 12 pt text (started),
+   the two-page layout above, zone and single-light keys
+6. Venue testing and soak test, then v1.0
 
 ## Licence
 
