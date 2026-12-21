@@ -8,8 +8,8 @@
 //   Off + the first 7 scenes              DMX channels 1-8
 //   the first 8 zones                     DMX channels 9-16
 //   house lights                          house lights
-//   command keys (Lights -/+, Fade, Lock, Status, Lights >)
-//                                         command keys (Lights -/+, Deck -/+, Status, < Presets)
+//   Lights - Lights + Fade Zones-off      Lights - Lights + Revert Undo-save
+//   House-off Lock Status Lights >        Deck - Deck + Status < Presets
 //
 // The Lights page shows the same keys. Key images are drawn on the device
 // (keys.cpp) and sent as JPEGs. All USB work runs in its own tasks, so the deck

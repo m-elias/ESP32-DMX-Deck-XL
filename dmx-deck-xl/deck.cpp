@@ -69,11 +69,12 @@ void togglePage() { s_page = s_page ? 0 : 1; }
 //   Both    row 3: house lights (switches, then the dimmers together)
 //           row 4: the command keys below
 enum Role : uint8_t { R_NONE, R_PRESET, R_CHANNEL, R_HOUSE,
-                      R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_DECK_DOWN, R_DECK_UP, R_LOCK, R_STATUS, R_PAGE };
-// Row 4. Two keys on each page are still to be decided (R_NONE: blank).
+                      R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_DECK_DOWN, R_DECK_UP, R_LOCK, R_STATUS, R_PAGE,
+                      R_ZONES_OFF, R_HOUSE_OFF, R_REVERT, R_UNDO };
+// Row 4. Lights -/+ on the left and Status + the page key on the right of both pages.
 static const Role ROW4[2][COLS] = {
-  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_NONE, R_NONE, R_LOCK, R_STATUS, R_PAGE },
-  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_NONE, R_NONE, R_DECK_DOWN, R_DECK_UP, R_STATUS, R_PAGE },
+  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_ZONES_OFF, R_HOUSE_OFF, R_LOCK, R_STATUS, R_PAGE },
+  { R_LIGHTS_DOWN, R_LIGHTS_UP, R_REVERT, R_UNDO, R_DECK_DOWN, R_DECK_UP, R_STATUS, R_PAGE },
 };
 static int keyOf(int page, Role r) {          // where a row-4 key is on a page, -1 = not there
   for (int c = 0; c < COLS; c++) if (ROW4[page][c] == r) return 3 * COLS + c;
@@ -236,6 +237,23 @@ Face faceFor(int k, bool web) {
       strlcpy(f.text, s_page ? "< Presets" : "Lights >", sizeof(f.text));
       f.bg = NAV_BG;
       break;
+    // Dimmed when there's nothing for them to do.
+    case R_ZONES_OFF:
+      strlcpy(f.text, "Zones\noff", sizeof(f.text));
+      if (con || lk || !presets::anyZonePlaying()) f.fg = DIM;
+      break;
+    case R_HOUSE_OFF:
+      strlcpy(f.text, "House\noff", sizeof(f.text));
+      if (lk || !house::anyOn()) f.fg = DIM;
+      break;
+    case R_REVERT:
+      strlcpy(f.text, "Revert", sizeof(f.text));
+      if (con || lk || !presets::manual()) f.fg = DIM;
+      break;
+    case R_UNDO:
+      strlcpy(f.text, "Undo\nsave", sizeof(f.text));
+      if (con || lk || !presets::undoPreset()) f.fg = DIM;
+      break;
     default: {
       // R_STATUS. Approving and the passwords message are for the person at the deck;
       // the web page keeps showing the usual state on this key.
@@ -274,7 +292,9 @@ static const char *roleCode(Role r) {
     case R_PRESET: return "s"; case R_CHANNEL: return "c"; case R_HOUSE: return "h";
     case R_LIGHTS_DOWN: return "m-"; case R_LIGHTS_UP: return "m+"; case R_FADE: return "fade";
     case R_DECK_DOWN: return "b-"; case R_DECK_UP: return "b+"; case R_LOCK: return "lock";
-    case R_STATUS: return "st"; case R_PAGE: return "pg"; default: return "";
+    case R_STATUS: return "st"; case R_PAGE: return "pg";
+    case R_ZONES_OFF: return "zo"; case R_HOUSE_OFF: return "ho"; case R_REVERT: return "rv"; case R_UNDO: return "un";
+    default: return "";
   }
 }
 
@@ -737,6 +757,10 @@ static void onKey(int k) {
     else s_addrUntil = millis() + 6000;
   }
   else if (r == R_PAGE) togglePage();
+  else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
+  else if (r == R_HOUSE_OFF) house::allOff();
+  else if (r == R_REVERT) { if (!con) presets::revert(); }
+  else if (r == R_UNDO) { if (!con && presets::undoPreset()) presets::undo(auth::Role::Admin, "on the deck (Undo save)"); }
   // Lock: held 2 s, see the deck task
 }
 

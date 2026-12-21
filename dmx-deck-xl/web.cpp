@@ -250,6 +250,16 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       if (buf[0] == 'k') deck::channelTap(atoi(eq + 1)); else deck::houseTap(atoi(eq + 1));
       return;
     }
+    // The deck's command keys: "zo=1" zones off, "ho=1" house lights off, "rv=1" revert,
+    // "un=1" undo the last save (with the sender's rights).
+    if (!strcmp(buf, "zo") || !strcmp(buf, "ho") || !strcmp(buf, "rv") || !strcmp(buf, "un")) {
+      if (deck::locked() && !admin) return;
+      if (buf[0] == 'z') presets::zonesOff();
+      else if (buf[0] == 'h') house::allOff();
+      else if (buf[0] == 'r') presets::revert();
+      else presets::undo((auth::Role)(intptr_t)c->_tempObject, "on the web (deck key)");
+      return;
+    }
     if (!strcmp(buf, "r")) presets::recall(atoi(eq + 1));          // "r=<preset>": recall
     else if (!strcmp(buf, "c")) presets::toggle(atoi(eq + 1));     // "c=<preset>": add to / take out of what's playing
     else if (!strcmp(buf, "m")) presets::masterStep(atoi(eq + 1)); // "m=1" / "m=-1": master step

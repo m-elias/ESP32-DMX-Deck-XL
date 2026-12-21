@@ -337,6 +337,19 @@ void toggle(int n) {
 }
 bool playing(int n) { return n >= 1 && n <= COUNT && (s_combo & pbit(n)); }
 bool isZone(int n) { return n >= 2 && n <= COUNT && (s_zones & pbit(n)); }
+bool anyZonePlaying() { return s_combo & s_zones; }
+void zonesOff() {
+  const uint32_t m = s_combo & ~s_zones;
+  if (m == s_combo) return;                                   // no zone playing
+  if (!(m & ~pbit(1))) { recall(1); return; }                 // only zones were playing: Off
+  int lead = s_active;
+  if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
+  recallMask(m, lead);
+}
+void revert() {
+  if (!s_combo || !s_manual || s_active < 1) return;
+  recallMask(s_combo, s_active);
+}
 uint32_t zones() { return s_zones; }
 bool combined() { return s_combo & (s_combo - 1); }
 

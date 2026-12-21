@@ -5,9 +5,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 ## Unreleased
 - Stream Deck XL support (USB IDs 0x006C and 0x008F, 32 keys). Two pages: presets
   (Off + 7 scenes, 8 zones, house lights) and each light on its own key (16 DMX
-  channels, house lights). Row 4: Lights −/+, Fade, Lock, Status and the page key
-  on page 1; Lights −/+, Deck −/+, Status and the page key on page 2 (two keys on
-  each still open).
+  channels, house lights). Row 4, page 1: Lights −/+, Fade, Zones off, House off,
+  Lock, Status, Lights >; page 2: Lights −/+, Revert, Undo save, Deck −/+, Status,
+  < Presets.
 - Presets are scenes or zones (preset editor, admin). A tap on a zone adds it to
   what's playing or takes it out; a scene still plays alone. Presets 9–16 are
   zones by default. Backups include it.

@@ -62,10 +62,10 @@ def faces():
     lights = [fn("Lights -\n(120%)", "m-", dim), fn("Lights +\n(120%)", "m+", dim)]
     status = fn("Status", "st")
     if PAGE:
-        f += lights + [["", "#000000", "#ffffff", "", 0]] * 2 + [fn("Deck -\n50%", "b-"), fn("Deck +\n50%", "b+"), status,
+        f += lights + [fn("Revert", "rv", "#4a4f57"), fn("Undo\nsave", "un")] + [fn("Deck -\n50%", "b-"), fn("Deck +\n50%", "b+"), status,
               ["< Presets", "#2f4a6b", "#ffffff", "pg", 0]]
     else:
-        f += lights + [fn("Fade\nPreset", "fade", dim)] + [["", "#000000", "#ffffff", "", 0]] * 2 + \
+        f += lights + [fn("Fade\nPreset", "fade", dim), fn("Zones\noff", "zo"), fn("House\noff", "ho")] + \
              [["Locked", "#9c2a1e", "#ffffff", "lock", 0] if LOCKED else fn("Lock", "lock"), status,
               ["Lights >", "#2f4a6b", "#ffffff", "pg", 0]]
     return f

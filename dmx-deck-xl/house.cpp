@@ -476,6 +476,24 @@ void deckTap(int i) {
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
 }
 
+bool anyOn() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return false;
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && s_live[s].online && s_live[s].on) return true;
+  return false;
+}
+
+void allOff() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type) continue;
+    want(s, false, 0, 0);
+    if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = 0;
+  }
+  logf("deck: all house lights off");
+}
+
 // ---- settings ----
 String configJson(bool withPassword) {
   String devs = devicesJson();

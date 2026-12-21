@@ -126,13 +126,13 @@ Page 1 (Presets):
   Off       Scene     Scene     Scene     Scene     Scene     Scene     Scene      first 7 scenes
   Zone      Zone      Zone      Zone      Zone      Zone      Zone      Zone       first 8 zones
   House     House     House     House     House     House     House     Dimmers    house lights
-  Lights -  Lights +  Fade      (open)    (open)    Lock      Status    Lights >
+  Lights -  Lights +  Fade      Zones off House off Lock      Status    Lights >
 
 Page 2 (Lights):
   Ch 1  ... Ch 8                                                                   each light on its own key
   Ch 9  ... Ch 16
   House     House     House     House     House     House     House     Dimmers    (same as page 1)
-  Lights -  Lights +  (open)    (open)    Deck -    Deck +    Status    < Presets
+  Lights -  Lights +  Revert    Undo save Deck -    Deck +    Status    < Presets
 ```
 
 <p align="center">
@@ -157,8 +157,14 @@ Page 2 (Lights):
 - **Status:** shows Status, Console or Held. Press it to see how to reach the web
   page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
   to let in someone waiting to sign in (it flashes **Auth sign-in**).
-- **Lights >** and **< Presets** switch pages. Two keys on each page's bottom row
-  are still to be decided.
+- **Zones off** (page 1): takes every zone out of what's playing and keeps the
+  scene (only zones playing: Off). **House off** (page 1): every house light off.
+- **Revert** (page 2): drops the changes made by hand (single lights, faders) and
+  goes back to what the playing presets set. **Undo save** (page 2): undoes the
+  last preset save, like the Lights page's button. Both are dimmed when there's
+  nothing to do.
+- **Lights >** and **< Presets** switch pages. Lights −/+ on the left and Status
+  and the page key on the right are in the same place on both pages.
 
 **Key text:** names are drawn in 12 pt bold (regular when bold doesn't fit),
 up to 3 lines of about 7 characters, on the 96 px keys.

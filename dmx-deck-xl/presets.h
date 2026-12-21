@@ -68,6 +68,9 @@ void masterReset();               // back to 100 % (both Lights keys together)
 int  active();                    // last recalled or added preset (leads a combination), 0 = none
 // Combining: several presets at once, each channel at its highest level among them.
 void toggle(int n);               // add n to what's playing, or take it out (Off: plays alone)
+void zonesOff();                  // take every zone out of what's playing (only zones: Off)
+bool anyZonePlaying();
+void revert();                    // drop changes made by hand: what's playing, as saved
 bool playing(int n);              // n is part of what's playing
 bool combined();                  // more than one preset playing
 uint32_t combo();                 // bit n = preset n playing

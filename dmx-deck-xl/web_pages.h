@@ -1432,7 +1432,8 @@ const offOnly=()=>ed&&ed.n==1;   // Off: only its house lights can be edited
 // 8 x 4 keys on two pages, as the deck: each key's role comes with its face
 // (data.faces[i] = [text, bg, fg, role, arg]): s preset, c light, h house light,
 // m- m+ fade b- b+ lock st pg command keys, '' blank.
-const OTHER={'m-':'Lights −','m+':'Lights +','b-':'Deck −','b+':'Deck +','fade':'Fade','lock':'Lock','st':'Status','pg':'Lights ▸'};
+const OTHER={'m-':'Lights −','m+':'Lights +','b-':'Deck −','b+':'Deck +','fade':'Fade','lock':'Lock','st':'Status','pg':'Lights ▸',
+             'zo':'Zones off','ho':'House off','rv':'Revert','un':'Undo save'};
 // Every key shows exactly what the deck shows: the device sends each key's
 // text and colours (data.faces), the same ones it draws on the real keys.
 function face(i,k){
@@ -1479,7 +1480,7 @@ function render(){
   $('deckCard').classList.toggle('edit-mode',choosing);
   setKeys((data.faces||[]).map((f,i)=>{
     const k=f[3], arg=f[4], fc=face(i,k);
-    if(lo&&(k=='s'||k=='c'||k=='h'||k=='m-'||k=='m+'||k=='fade'))
+    if(lo&&(k=='s'||k=='c'||k=='h'||k=='m-'||k=='m+'||k=='fade'||k=='zo'||k=='ho'||k=='rv'||k=='un'))
       fc.style=(k=='s'||k=='c'||k=='h')?'background:#101010;color:#5a5a5a;border-color:#2a2f36':'background:#1f2a38;color:#4a4f57;border-color:#1f2a38';
     if(k=='s'){
       const s=data.presets[arg-1];
@@ -1498,6 +1499,8 @@ function render(){
       return `<button class="dkey fn" style="${fc.style}" onclick="deckKey('b=${k=='b+'?1:-1}')">${fc.html}</button>`;
     }
     if(k=='fade') return `<button class="dkey fn" style="${fc.style}" onclick="fnKey('f=1')" title="${data.fmode}">${fc.html}</button>`;
+    if(k=='zo'||k=='rv'||k=='un') return `<button class="dkey fn" style="${fc.style}" onclick="fnKey('${k}=1')" title="${OTHER[k]}">${fc.html}</button>`;
+    if(k=='ho') return `<button class="dkey fn" style="${fc.style}" onclick="houseOff()" title="Every house light off">${fc.html}</button>`;
     if(k=='lock'){
       if(data.role=='admin') return `<button class="dkey fn" style="${fc.style}" onclick="lockKey()" title="${data.locked?'Unlock':'Lock'}">${fc.html}</button>`;
       return `<button class="dkey other" style="${fc.style}" disabled title="Hold Lock on the deck for 2 s">${fc.html}</button>`;
@@ -1536,6 +1539,7 @@ function blinkKeys(){                    // hand-back from the console: the deck
 const choosingNow=()=>mode=='edit'||picking;
 function pageKey(){ if(ws&&ws.readyState===1) ws.send('p=1'); }
 function houseKey(i){ if(choosingNow()||lockedOut()) return; if(ws&&ws.readyState===1) ws.send('x='+i); }
+function houseOff(){ if(choosingNow()||lockedOut()) return; if(ws&&ws.readyState===1) ws.send('ho=1'); }
 function deckKey(cmd){ if(choosingNow()) return; if(ws&&ws.readyState===1) ws.send(cmd); }
 function fnKey(cmd){ if(choosingNow()||data.mode=='console'||lockedOut()) return; if(ws&&ws.readyState===1) ws.send(cmd); }
 function lockKey(){

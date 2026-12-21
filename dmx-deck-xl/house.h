@@ -60,6 +60,8 @@ struct DeckKey {
 };
 DeckKey deckKey(int i);
 void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
+bool    anyOn();                         // any house light on
+void    allOff();                        // every house light off
 
 // Settings (admin)
 String configJson(bool withPassword);   // broker on/off, login (password only for backups), devices
