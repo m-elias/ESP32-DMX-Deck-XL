@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — TP-Link Kasa "SMART" switches over KLAP v2 (see kasa.h)
+// ESP32-DMX-Deck-XL — TP-Link Kasa "SMART" switches over KLAP v2 (see kasa.h)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kasa.h"
 #include <WiFi.h>

@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — house lights over MQTT (see house.h)
+// ESP32-DMX-Deck-XL — house lights over MQTT (see house.h)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "house.h"
 #include "net.h"            // jsonEscape

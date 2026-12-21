@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — Elgato Stream Deck MK.2 over USB host (ESP32-S3 only)
+// ESP32-DMX-Deck-XL — Elgato Stream Deck MK.2 over USB host (ESP32-S3 only)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // MK.2 protocol (same as the Stream Deck "Original V2"), HID:
@@ -180,7 +180,7 @@ Face faceFor(int k, bool web) {
     case R_ADDR: {
       // How to reach the device: its name, or (pressed) its IP for 5 s; no Wi-Fi: the hotspot.
       const bool wifi = WiFi.status() == WL_CONNECTED;
-      if (!wifi) {                                                         // "Hotspot" / "DMX-Deck" / "-8B48"
+      if (!wifi) {                                                         // "Hotspot" / "DMX-Deck-XL" / "-8B48"
         const String h = net::hotspotSsid(); const int d = h.lastIndexOf('-');
         if (d > 0) snprintf(f.text, sizeof(f.text), "Hotspot\n%s\n%s", h.substring(0, d).c_str(), h.substring(d).c_str());
         else snprintf(f.text, sizeof(f.text), "Hotspot\n%s", h.c_str());

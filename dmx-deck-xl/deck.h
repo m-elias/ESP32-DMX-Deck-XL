@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — Elgato Stream Deck MK.2 over USB host (ESP32-S3 only)
+// ESP32-DMX-Deck-XL — Elgato Stream Deck MK.2 over USB host (ESP32-S3 only)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The deck plugs into the S3's USB-C port (the board's USB is a host then;

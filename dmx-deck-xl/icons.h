@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — default home-screen icons (PNG), drawn for this project
+// ESP32-DMX-Deck-XL — default home-screen icons (PNG), drawn for this project
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Full squares, everything inside the middle 80% (safe for round launchers).
 // Replace them from Settings > Appearance > Home-screen icon (kept on the device).

@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — presets and DMX channel settings
+// ESP32-DMX-Deck-XL — presets and DMX channel settings
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "presets.h"
 #include "dmx.h"

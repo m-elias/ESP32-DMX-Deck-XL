@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — DMX512 output, input and console hand-off (Stage 2a-2d)
+// ESP32-DMX-Deck-XL — DMX512 output, input and console hand-off (Stage 2a-2d)
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Frame: BREAK (line low >= 88 us) + MARK AFTER BREAK (high >= 8 us) +

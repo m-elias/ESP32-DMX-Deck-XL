@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — web server (Stage 1c)
+// ESP32-DMX-Deck-XL — web server (Stage 1c)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "web.h"
 #include "net.h"

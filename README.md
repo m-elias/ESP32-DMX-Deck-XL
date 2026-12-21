@@ -1,4 +1,4 @@
-# ESP32-DMX-Deck
+# ESP32-DMX-Deck-XL
 
 A volunteer-friendly DMX lighting preset controller. An ESP32 with an
 isolated DMX shield sits in the DMX line next to an existing lighting
@@ -55,7 +55,7 @@ and take the wing above it. The wing's RJ45 jack is too tall to go under the Fea
 ## Repository layout
 
 ```
-dmx-deck/     The firmware (one Arduino sketch; project names are in app_config.h)
+dmx-deck-xl/  The firmware (one Arduino sketch; project names are in app_config.h)
 build/        Build output from scripts/build.sh (not in git)
 docs/         Screenshots for this README
 tools/preview Screenshot the web pages with sample data (see its README)
@@ -101,11 +101,11 @@ Use Chrome or Edge on a computer, with the 5 V supply disconnected:
 ## Setup
 
 On first boot (or when the saved network can't be reached for 30 s) the
-device starts an open setup hotspot named `DMX-Deck-XXXX`. Join it and open
+device starts an open setup hotspot named `DMX-Deck-XL-XXXX`. Join it and open
 `http://192.168.4.1/`.
 
 - **Create the admin password**, then pick your network on the Network page.
-  After that the device is at `http://dmx-deck.local/` (the name can be changed).
+  After that the device is at `http://dmx-deck-xl.local/` (the name can be changed).
 - **Replacing a device?** The setup page can restore a backup file instead.
   If the backup includes the passwords and Wi-Fi, the new device comes up
   ready to use.
@@ -129,7 +129,7 @@ Page 2:   Off      Preset 11 Preset 12 Preset 13 Preset 14
 
 **More >** switches to page 2 (presets 11–17 and the deck's Keys −/+); **< Back**
 returns. Off, Lights −/+ and Fade are in the same place on both pages. Page 2's
-**Address** key shows how to reach the web page (`dmx-deck` / `.local`; press it
+**Address** key shows how to reach the web page (`dmx-deck-xl` / `.local`; press it
 for the IP for 5 s; without Wi-Fi, the hotspot's name). Lock is on page 1. The
 page stays until switched, and presets keep playing when you switch; the key
 turns green when a playing preset is on the other page.

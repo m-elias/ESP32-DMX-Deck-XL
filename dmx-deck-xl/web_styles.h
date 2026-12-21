@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — touch-friendly web UI styles
+// ESP32-DMX-Deck-XL — touch-friendly web UI styles
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Adapted from TouchFriendlyStyles.h in Firmware_Teensy_AiO-New-Dawn

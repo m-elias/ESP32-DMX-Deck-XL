@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck — deck key images
+// ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Draws a 72x72 Stream Deck key: the preset name centred in bold, wrapped to
