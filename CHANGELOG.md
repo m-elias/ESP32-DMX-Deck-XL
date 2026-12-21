@@ -8,6 +8,10 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - New default device name `dmx-deck-xl` (`http://dmx-deck-xl.local/`), setup hotspot
   `DMX-Deck-XL-XXXX`, page titles "DMX Deck XL". A device that already has a saved
   name keeps it after an update over Wi-Fi.
+- Key images can be drawn at 96 px for the Stream Deck XL (`keys::setSize`), with the
+  text, margins and rounded corners 4/3 larger (12 pt instead of 9 pt), so the same
+  number of characters fits on a key as on the MK.2. The MK.2 still gets 72 px; nothing
+  switches to 96 px until XL support is added.
 - Unchanged on purpose: the firmware-image marker and the sign-in cookie, so builds
   from either project still pass the update check and nobody is signed out.
 
