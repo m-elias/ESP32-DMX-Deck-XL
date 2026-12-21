@@ -3,7 +3,8 @@
 A volunteer-friendly DMX lighting preset controller. An ESP32 with an
 isolated DMX shield sits in the DMX line next to an existing lighting
 console. An Elgato Stream Deck MK.2 gives one-touch preset keys, and a
-phone-friendly web page mirrors the deck and handles setup.
+phone-friendly web page mirrors the deck and handles setup. Support for the
+32-key Stream Deck XL is in progress (see below).
 
 When the console is switched on, the box detects its DMX at once and steps
 aside (listen-only). When the console goes quiet, the box takes over again,
@@ -23,6 +24,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | [Adafruit ESP32-S3 Feather, 4 MB flash / 2 MB PSRAM (#5477)](https://www.adafruit.com/product/5477) | The board to use: its USB-C port hosts the Stream Deck |
 | [SparkFun ESP32 Thing Plus DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html) | Isolated half-duplex RS-485, XLR-3 in/out (wired in parallel). Feather-compatible pinout |
 | [Elgato Stream Deck MK.2](https://www.elgato.com/us/en/p/stream-deck-mk2-black) | 15 LCD keys, into the Feather's USB-C port (the deck's own USB-C cable works) |
+| Elgato Stream Deck XL (planned) | 32 LCD keys (8 × 4, 96 px). Support in progress: not working yet |
 | 5 V supply, **2 A or more** | Into the shield's 5 V screw terminal; powers the board and the deck. 1.2 A is not enough |
 
 Any ESP32-S3 board with USB host capability will likely work, with pin
@@ -133,6 +135,12 @@ returns. Off, Lights −/+ and Fade are in the same place on both pages. Page 2'
 for the IP for 5 s; without Wi-Fi, the hotspot's name). Lock is on page 1. The
 page stays until switched, and presets keep playing when you switch; the key
 turns green when a playing preset is on the other page.
+
+**Key text:** names are drawn in bold (regular when bold doesn't fit), up to
+3 lines; a line holds about 7 characters. On the MK.2's 72 px keys the text is
+9 pt. On the XL's 96 px keys everything is 4/3 larger (12 pt, with margins and
+rounded corners to match), so the same number of characters fits on a key, and
+names that fit on one deck fit on the other.
 
 - **Presets:** a tap plays the preset with its fade when you let go (playing ones are green);
   letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed.
@@ -275,6 +283,8 @@ firmware doesn't know is ignored; a setting it has never saved uses its default.
 3. Stream Deck over USB host on the ESP32-S3 ✅
 4. Lock key, soft start, channel maximums, undo ✅
 5. Venue testing and soak test ← **now**, then v1.0
+6. Stream Deck XL: 32 keys on two pages (presets, stage zones, house lights,
+   each light on its own key). Started: 96 px key images with 12 pt text
 
 ## Licence
 
