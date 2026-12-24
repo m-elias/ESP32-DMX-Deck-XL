@@ -350,7 +350,7 @@ void splitTest() {}
 namespace deck {
 
 // ---- USB log, shown on the DMX Test page (USB serial is the deck's port now) ----
-constexpr int LOG_LINES = 28, LOG_LEN = 96;
+constexpr int LOG_LINES = 36, LOG_LEN = 96;
 static char s_log[LOG_LINES][LOG_LEN];
 static int  s_logNext = 0;
 static std::atomic<uint32_t> s_logSeq{0};
@@ -854,37 +854,43 @@ static void runPictureTest() {
 // Other ways of splitting an image into USB messages. Each way first fills every key with
 // its own colour, then sends the PC-made pictures to the top row only (UP on the left
 // four, BIG on the right four), so whoever watches can say which colour had pictures.
-struct SplitWay { const char *colour; uint8_t r, g, b; const char *what; uint16_t report; bool endMark; uint8_t pauseMs; bool page0; };
-static const SplitWay WAYS[] = {
-  { "red",    255,   0,   0, "512-byte messages",                 512, false,  0, false },
-  { "green",    0, 200,   0, "1024 + end marker",                1024, true,   0, false },
-  { "blue",     0,   0, 255, "512 + end marker",                  512, true,   0, false },
-  { "yellow", 255, 220,   0, "1024 + pause",                     1024, false, 30, false },
-  { "purple", 150,   0, 200, "512 + pause",                       512, false, 30, false },
-  { "cyan",     0, 220, 220, "256-byte messages",                 256, false,  0, false },
-  { "orange", 255, 100,   0, "128-byte messages",                 128, false,  0, false },
-  { "white",  255, 255, 255, "64 + pause",                         64, false,  5, false },
-  { "grey",    90,  90,  90, "64, all numbered 0",                 64, false,  0, true  },
+// No zero-length packets here: the USB host library crashes on them. `report` is the
+// length sent; one that isn't a multiple of 64 ends in a short packet, which marks its end.
+struct SplitWay { const char *colour; uint8_t r, g, b; const char *what; uint16_t report; uint8_t pauseMs; int8_t firstPage; bool doneMsg; };
+static const SplitWay WAYS[] = {      // firstPage: number of the first message, -1 = all numbered 0
+  { "red",    255,   0,   0, "64 + pause",                 64,  5,  0, false },
+  { "green",    0, 200,   0, "64, all numbered 0",         64,  0, -1, false },
+  { "blue",     0,   0, 255, "64, numbered from 1",        64,  0,  1, false },
+  { "yellow", 255, 220,   0, "64 + separate done",         64,  0,  0, true  },
+  { "purple", 150,   0, 200, "63-byte messages",           63,  0,  0, false },
+  { "cyan",     0, 220, 220, "63 + pause",                 63,  5,  0, false },
+  { "orange", 255, 100,   0, "64, plain",                  64,  0,  0, false },
+  { "white",  255, 255, 255, "1024, short last packet",  1020,  0,  0, false },
+  { "grey",    90,  90,  90, "512, short last packet",    508,  0,  0, false },
 };
 static bool sendJpegAs(int key, const uint8_t *jpg, size_t len, const SplitWay &w) {
   const size_t payload = w.report - IMG_HEADER;
-  for (size_t sent = 0, page = 0; sent < len && s_ready; page++) {
-    const size_t chunk = min(len - sent, payload), pg = w.page0 ? 0 : page;
-    s_rep[0] = 0x02; s_rep[1] = 0x07; s_rep[2] = key; s_rep[3] = sent + chunk == len;
+  size_t sent = 0;
+  for (size_t n = 0; s_ready; n++) {
+    const size_t chunk = min(len - sent, payload), pg = w.firstPage < 0 ? 0 : n + w.firstPage;
+    // Done goes on the last piece, or in a message of its own after it.
+    const bool last = w.doneMsg ? chunk == 0 : sent + chunk == len;
+    s_rep[0] = 0x02; s_rep[1] = 0x07; s_rep[2] = key; s_rep[3] = last;
     s_rep[4] = chunk & 0xFF; s_rep[5] = chunk >> 8; s_rep[6] = pg & 0xFF; s_rep[7] = pg >> 8;
     memcpy(s_rep + IMG_HEADER, jpg + sent, chunk);
     memset(s_rep + IMG_HEADER + chunk, 0, payload - chunk);
     if (!sendReport(s_rep, w.report)) return false;
-    if (w.endMark && !sendReport(s_rep, 0)) return false;      // zero-length packet
     if (w.pauseMs) vTaskDelay(pdMS_TO_TICKS(w.pauseMs));
     sent += chunk;
+    if (last) return true;
   }
-  return s_ready;
+  return false;
 }
 static void runSplitTest() {
   logf("split test: %d ways", (int)(sizeof(WAYS) / sizeof(WAYS[0])));
   for (const SplitWay &w : WAYS) {
     if (!s_ready) return;
+    logf("%s: %s ...", w.colour, w.what);                        // before it starts, in case it stops here
     memset(s_rep, 0, sizeof(s_rep)); s_rep[0] = 0x02;           // end anything half-sent
     sendReport(s_rep, IMG_REPORT);
     for (int k = 0; k < KEYS && s_ready; k++) {
@@ -900,7 +906,7 @@ static void runSplitTest() {
       if (!sendJpegAs(k, big ? TESTPIC_BIG : TESTPIC_SMALL, big ? sizeof(TESTPIC_BIG) : sizeof(TESTPIC_SMALL), w)) bad++;
       ms[big] += millis() - t0;
     }
-    logf("%s, %s: %s, UP %lu ms, BIG %lu ms", w.colour, w.what, bad ? "errors" : "sent",
+    logf("  %s: %s, UP %lu ms, BIG %lu ms", w.colour, bad ? "errors" : "sent",
          (unsigned long)(ms[0] / 4), (unsigned long)(ms[1] / 4));
     vTaskDelay(pdMS_TO_TICKS(5000));
   }
@@ -1099,9 +1105,11 @@ String json() {
   jsonStr(j, "model", s_model); jsonStr(j, "pid", s_pid);
   jsonStr(j, "serial", s_serial); jsonStr(j, "fw", s_fw); jsonStr(j, "msg", s_msg);
   j += ",\"log\":[";
-  char lines[LOG_LINES][LOG_LEN]; int next;
+  // On the heap: too big for the web server's stack.
+  auto lines = (char (*)[LOG_LEN])malloc(sizeof(s_log)); int next;
+  if (!lines) return j + "]}";
   portENTER_CRITICAL(&logMux);
-  memcpy(lines, s_log, sizeof(lines)); next = s_logNext;
+  memcpy(lines, s_log, sizeof(s_log)); next = s_logNext;
   portEXIT_CRITICAL(&logMux);
   bool first = true;
   for (int i = 0; i < LOG_LINES; i++) {
@@ -1110,6 +1118,7 @@ String json() {
     String v; for (const char *c = l; *c; c++) { if (*c == '"' || *c == '\\') v += '\\'; if ((uint8_t)*c >= 32) v += *c; }
     j += first ? "\"" : ",\""; j += v; j += '"'; first = false;
   }
+  free(lines);
   return j + "]}";
 }
 
