@@ -26,8 +26,9 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 // are unaffected.
 void   setCorner(int radiusPx);
 int    corner();
-// Bench test: encode with half-resolution colour (JPEG 4:2:0) instead of 4:4:4.
-void   setSubsample(bool on);
+// JPEG encoder: 0 = Espressif's, 4:2:0 (default); 1 = Espressif's, 4:4:4; 2 = JPEGENC, 4:4:4
+// (adds restart markers and numbers the colour channels from 0; fine on the MK.2).
+void   setEncoder(int e);
 
 // fill: 0-255 of the key's height filled from the bottom with fillRgb (a hold's progress).
 size_t draw(const char *text, uint32_t bg, uint32_t fg, bool flip,

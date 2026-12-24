@@ -8,6 +8,10 @@
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSans12pt7b.h>
 #include <JPEGENC.h>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include <esp_jpeg_enc.h>          // Espressif's encoder, part of the ESP32 core
+#define HAVE_ESP_JPEG 1
+#endif
 #include <mutex>
 #include <algorithm>
 
@@ -16,8 +20,8 @@ namespace keys {
 static volatile int s_corner = 10;
 void setCorner(int r) { s_corner = constrain(r, 0, 24); }
 int  corner() { return s_corner; }
-static volatile bool s_sub420 = false;
-void setSubsample(bool on) { s_sub420 = on; }
+static volatile int s_encoder = 0;
+void setEncoder(int e) { s_encoder = constrain(e, 0, 2); }
 
 static constexpr int MARGIN = 4;                 // keep text off the rounded key edge
 static constexpr int MAXW = SIZE - 2 * MARGIN;
@@ -93,6 +97,32 @@ static bool splitLines(const String &text, int maxLines, String *lines, int &n) 
   }
 }
 
+#if HAVE_ESP_JPEG
+// Standard baseline JPEG, no restart markers. Encoder and input buffer are kept.
+static size_t encodeEsp(bool s444, uint8_t *out, size_t cap) {
+  static jpeg_enc_handle_t enc = nullptr;
+  static bool enc444 = false;
+  static uint8_t *in = nullptr;                   // the encoder needs 16-byte alignment
+  constexpr int BYTES = SIZE * SIZE * 2;
+  if (!in) in = (uint8_t *)jpeg_calloc_align(BYTES, 16);
+  if (!in) return 0;
+  if (enc && enc444 != s444) { jpeg_enc_close(enc); enc = nullptr; }
+  if (!enc) {
+    jpeg_enc_config_t c = {};
+    c.width = SIZE; c.height = SIZE;
+    c.src_type = JPEG_PIXEL_FORMAT_RGB565_LE;
+    c.subsampling = s444 ? JPEG_SUBSAMPLE_444 : JPEG_SUBSAMPLE_420;
+    c.quality = 90;
+    c.rotate = JPEG_ROTATE_0D;
+    if (jpeg_enc_open(&c, &enc) != JPEG_ERR_OK) { enc = nullptr; return 0; }
+    enc444 = s444;
+  }
+  memcpy(in, s_canvas->getBuffer(), BYTES);
+  int len = 0;
+  return jpeg_enc_process(enc, in, BYTES, out, (int)cap, &len) == JPEG_ERR_OK && len > 0 ? (size_t)len : 0;
+}
+#endif
+
 size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *micros) {
   // Colours (global key colours become settings in Stage 5)
   return draw(text, look == Look::Active ? 0x2ECC71 : 0x000000, look == Look::Active ? 0x000000 : 0xFFFFFF,
@@ -155,9 +185,16 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
     std::reverse(px, px + SIZE * SIZE);
   }
 
+#if HAVE_ESP_JPEG
+  if (s_encoder != 2) {
+    const size_t n = encodeEsp(s_encoder == 1, out, cap);
+    if (micros) *micros = (uint32_t)esp_timer_get_time() - t0;
+    return n;
+  }
+#endif
   JPEGENCODE enc;
   if (s_jpeg.open(out, (int)cap) != JPEGE_SUCCESS) return 0;
-  if (s_jpeg.encodeBegin(&enc, SIZE, SIZE, JPEGE_PIXEL_RGB565, s_sub420 ? JPEGE_SUBSAMPLE_420 : JPEGE_SUBSAMPLE_444, JPEGE_Q_HIGH) != JPEGE_SUCCESS) {
+  if (s_jpeg.encodeBegin(&enc, SIZE, SIZE, JPEGE_PIXEL_RGB565, JPEGE_SUBSAMPLE_444, JPEGE_Q_HIGH) != JPEGE_SUCCESS) {
     s_jpeg.close(); return 0;
   }
   s_jpeg.addFrame(&enc, (uint8_t *)s_canvas->getBuffer(), SIZE * 2);

@@ -611,18 +611,19 @@ const char DMX_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawlitera
     </div>
     <p class="hint" id="dkMsg"></p>
     <h3 style="margin:14px 0 6px">Key image tests</h3>
+    <div class="btn-row"><button class="touch-button secondary" onclick="imPic()">Test picture (20 s)</button>
+      <button class="touch-button secondary" onclick="imColour()">Colour test (10 s)</button></div>
+    <label for="imEnc">JPEG encoder for the keys</label>
+    <select id="imEnc" onchange="imTest()">
+      <option value="0">Espressif, 4:2:0 (new)</option>
+      <option value="1">Espressif, 4:4:4</option>
+      <option value="2">JPEGENC (as before)</option>
+    </select>
     <label for="imMode">How images are sent</label>
     <select id="imMode" onchange="imTest()">
-      <option value="0">1. 64-byte packets (as before)</option>
-      <option value="1">2. 512-byte packets (restarts)</option>
-      <option value="2">3. Small complete messages</option>
-      <option value="3">4. Control channel</option>
+      <option value="0">1. Full messages (as before)</option>
+      <option value="1">3. Small complete messages</option>
     </select>
-    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0"><span>Other JPEG type (4:2:0)</span>
-      <input type="checkbox" id="im420" onchange="imTest()" style="width:28px;height:28px;flex:none"></label>
-    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0"><span>Fast packets (restarts)</span>
-      <input type="checkbox" id="imFast" onchange="imTest()" style="width:28px;height:28px;flex:none"></label>
-    <div class="btn-row"><button class="touch-button secondary" onclick="imColour()">Colour test (10 s)</button></div>
     <p class="hint" id="imMsg" style="min-height:1.4em"></p>
     <pre id="dkLog" style="font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;background:#1b222c;border-radius:8px;padding:8px 10px;margin:10px 0;color:#b8c2cc"></pre>
     <p class="hint">Keys are numbered 1-32, left to right from the top row (8 to a row). The deck plugs into this board's USB-C port, powered from the shield's 5 V terminal.</p>
@@ -659,7 +660,8 @@ async function imPost(data,text){
   try{ const r=await post('/api/dmx/imgtest',data); if(r.ok) $('imMsg').textContent=text; else{ $('imMsg').textContent=await r.text(); imHold=0; } }
   catch(e){ $('imMsg').textContent='No answer from the device.'; imHold=0; }
 }
-function imTest(){ imPost({mode:$('imMode').value,j420:$('im420').checked?'1':'0',fast:$('imFast').checked?'1':'0'},'Set. Look at the deck; if the board restarts, give it 15 seconds.'); }
+function imTest(){ imPost({small:$('imMode').value,enc:$('imEnc').value},'Set. The keys are drawn again: look at the deck.'); }
+function imPic(){ imPost({picture:'1'},'For 20 seconds: UP on the left four columns, BIG on the right four, arrows pointing up.'); }
 function imColour(){ imPost({colour:'1'},'Rows should be red, green, blue and white for 10 seconds.'); }
 function showDeck(d){
   $('deckCard').style.display=d&&d.sup?'':'none';
@@ -677,7 +679,7 @@ function showDeck(d){
   $('dkFull').textContent=d.fullMs?d.fullMs+' ms':'—';
   $('dkErr').textContent=d.err;
   $('dkMsg').textContent=d.msg||'';
-  if(Date.now()>imHold&&document.activeElement!==$('imMode')){ $('imMode').value=d.im; $('im420').checked=d.i420; $('imFast').checked=d.ifast; }
+  if(Date.now()>imHold&&!['imMode','imEnc'].includes((document.activeElement||{}).id)){ $('imMode').value=d.ism?'1':'0'; $('imEnc').value=d.ienc; }
   $('dkLog').textContent=(d.log||[]).join('\n')||'(no USB messages yet)';
 }
 // Live connection: the device pushes every change. Reconnects on its own.

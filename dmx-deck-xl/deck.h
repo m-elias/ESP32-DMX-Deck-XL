@@ -63,13 +63,11 @@ void setResetAllowed(bool on);
 bool locked();
 void setLocked(bool on, const char *where);
 
-// Bench tests for the key images (Diagnostics). mode: 0 = 1024-byte reports in 64-byte
-// packets, 1 = 1024-byte reports in 512-byte packets (keys by polling), 2 = a complete
-// 64-byte report per packet, 3 = over the control channel. sub420: other JPEG type.
-// fast: send a packet every 1 ms instead of at the deck's own interval. Saved. Changing to
-// or from mode 1, or fast, restarts the board. Returns an error text, empty = done.
-String setImageTest(int mode, bool sub420, bool fast);
-void   colourTest();              // fills every key with a plain colour for 10 s, no images
+// Bench tests for the key images (Diagnostics), saved. small: each 64-byte packet is a
+// complete report, instead of 1024-byte reports. encoder: see keys::setEncoder().
+void setImageTest(bool small, int encoder);
+void colourTest();                // fills every key with a plain colour for 10 s, no images
+void pictureTest();               // PC-made JPEGs on every key for 20 s
 
 // Short JSON for the live (websocket) state: {"sup":..,"on":..,"br":..,...}
 String json();
