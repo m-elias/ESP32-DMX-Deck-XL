@@ -300,6 +300,7 @@ static void addDmxRoutes() {
   });
   server.on("/api/dmx/imgtest", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (formArg(r, "colour") == "1") { deck::colourTest(); sendJson(r, dmxJson()); return; }
+    if (formArg(r, "split") == "1") { deck::splitTest(); sendJson(r, dmxJson()); return; }
     if (formArg(r, "picture") == "1") { deck::pictureTest(); sendJson(r, dmxJson()); return; }
     deck::setImageTest(formArg(r, "small") == "1", intArg(r, "enc", 0));
     sendJson(r, dmxJson());

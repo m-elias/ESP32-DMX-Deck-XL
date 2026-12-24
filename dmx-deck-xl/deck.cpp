@@ -331,6 +331,7 @@ String json() { return "{\"sup\":false}"; }
 void setImageTest(bool, int) {}
 void colourTest() {}
 void pictureTest() {}
+void splitTest() {}
 }  // namespace deck
 
 #else
@@ -349,7 +350,7 @@ void pictureTest() {}
 namespace deck {
 
 // ---- USB log, shown on the DMX Test page (USB serial is the deck's port now) ----
-constexpr int LOG_LINES = 20, LOG_LEN = 96;
+constexpr int LOG_LINES = 28, LOG_LEN = 96;
 static char s_log[LOG_LINES][LOG_LEN];
 static int  s_logNext = 0;
 static std::atomic<uint32_t> s_logSeq{0};
@@ -424,7 +425,7 @@ static std::atomic<uint32_t> s_keyMs{0}, s_fullMs{0}, s_errors{0}, s_lastJpg{0};
 // Bench tests for the key images, see deck.h
 static std::atomic<bool> s_imgSmall{false};
 static std::atomic<int>  s_imgEnc{0};
-static std::atomic<bool> s_colourReq{false}, s_pictureReq{false}, s_pollLog{false}, s_jpgLog{true};
+static std::atomic<bool> s_colourReq{false}, s_pictureReq{false}, s_splitReq{false}, s_pollLog{false}, s_jpgLog{true};
 
 static void setInfo(State st, const String &msg) {
   std::lock_guard<std::mutex> lk(infoMtx);
@@ -850,6 +851,62 @@ static void runPictureTest() {
   testPause(20);
 }
 
+// Other ways of splitting an image into USB messages. Each way first fills every key with
+// its own colour, then sends the PC-made pictures to the top row only (UP on the left
+// four, BIG on the right four), so whoever watches can say which colour had pictures.
+struct SplitWay { const char *colour; uint8_t r, g, b; const char *what; uint16_t report; bool endMark; uint8_t pauseMs; bool page0; };
+static const SplitWay WAYS[] = {
+  { "red",    255,   0,   0, "512-byte messages",                 512, false,  0, false },
+  { "green",    0, 200,   0, "1024 + end marker",                1024, true,   0, false },
+  { "blue",     0,   0, 255, "512 + end marker",                  512, true,   0, false },
+  { "yellow", 255, 220,   0, "1024 + pause",                     1024, false, 30, false },
+  { "purple", 150,   0, 200, "512 + pause",                       512, false, 30, false },
+  { "cyan",     0, 220, 220, "256-byte messages",                 256, false,  0, false },
+  { "orange", 255, 100,   0, "128-byte messages",                 128, false,  0, false },
+  { "white",  255, 255, 255, "64 + pause",                         64, false,  5, false },
+  { "grey",    90,  90,  90, "64, all numbered 0",                 64, false,  0, true  },
+};
+static bool sendJpegAs(int key, const uint8_t *jpg, size_t len, const SplitWay &w) {
+  const size_t payload = w.report - IMG_HEADER;
+  for (size_t sent = 0, page = 0; sent < len && s_ready; page++) {
+    const size_t chunk = min(len - sent, payload), pg = w.page0 ? 0 : page;
+    s_rep[0] = 0x02; s_rep[1] = 0x07; s_rep[2] = key; s_rep[3] = sent + chunk == len;
+    s_rep[4] = chunk & 0xFF; s_rep[5] = chunk >> 8; s_rep[6] = pg & 0xFF; s_rep[7] = pg >> 8;
+    memcpy(s_rep + IMG_HEADER, jpg + sent, chunk);
+    memset(s_rep + IMG_HEADER + chunk, 0, payload - chunk);
+    if (!sendReport(s_rep, w.report)) return false;
+    if (w.endMark && !sendReport(s_rep, 0)) return false;      // zero-length packet
+    if (w.pauseMs) vTaskDelay(pdMS_TO_TICKS(w.pauseMs));
+    sent += chunk;
+  }
+  return s_ready;
+}
+static void runSplitTest() {
+  logf("split test: %d ways", (int)(sizeof(WAYS) / sizeof(WAYS[0])));
+  for (const SplitWay &w : WAYS) {
+    if (!s_ready) return;
+    memset(s_rep, 0, sizeof(s_rep)); s_rep[0] = 0x02;           // end anything half-sent
+    sendReport(s_rep, IMG_REPORT);
+    for (int k = 0; k < KEYS && s_ready; k++) {
+      uint8_t b[32] = { 0x03, 0x06, (uint8_t)k, w.r, w.g, w.b };
+      setFeature(b, 32);
+    }
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    int bad = 0;
+    uint32_t ms[2] = {0, 0};
+    for (int k = 0; k < COLS && s_ready && bad < 2; k++) {
+      const bool big = k >= COLS / 2;
+      const uint32_t t0 = millis();
+      if (!sendJpegAs(k, big ? TESTPIC_BIG : TESTPIC_SMALL, big ? sizeof(TESTPIC_BIG) : sizeof(TESTPIC_SMALL), w)) bad++;
+      ms[big] += millis() - t0;
+    }
+    logf("%s, %s: %s, UP %lu ms, BIG %lu ms", w.colour, w.what, bad ? "errors" : "sent",
+         (unsigned long)(ms[0] / 4), (unsigned long)(ms[1] / 4));
+    vTaskDelay(pdMS_TO_TICKS(5000));
+  }
+  testPause(0);
+}
+
 static void deckTask(void *) {
   uint32_t lastHb = dmx::handbacks();
   int blinkPhase = -1;                 // -1 = not blinking; even = dark, odd = normal
@@ -949,9 +1006,10 @@ static void deckTask(void *) {
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
 
     if (pollKeys()) continue;
-    const bool colour = s_colourReq.exchange(false), picture = s_pictureReq.exchange(false);
-    if (colour || picture) {
-      if (picture) runPictureTest(); else runColourTest();
+    const bool colour = s_colourReq.exchange(false), picture = s_pictureReq.exchange(false),
+               split = s_splitReq.exchange(false);
+    if (colour || picture || split) {
+      if (split) runSplitTest(); else if (picture) runPictureTest(); else runColourTest();
       for (bool &ok : s_sentOk) ok = false;
       full = true; fullT0 = millis();
       continue;
@@ -1000,6 +1058,7 @@ void setImageTest(bool small, int encoder) {
 }
 void colourTest() { s_colourReq = true; }
 void pictureTest() { s_pictureReq = true; }
+void splitTest() { s_splitReq = true; }
 
 void begin() {
   loadBrightness();

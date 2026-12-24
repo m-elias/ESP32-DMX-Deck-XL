@@ -611,6 +611,7 @@ const char DMX_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawlitera
     </div>
     <p class="hint" id="dkMsg"></p>
     <h3 style="margin:14px 0 6px">Key image tests</h3>
+    <div class="btn-row"><button class="touch-button" onclick="imSplit()">Splitting tests (about 1½ min)</button></div>
     <div class="btn-row"><button class="touch-button secondary" onclick="imPic()">Test picture (20 s)</button>
       <button class="touch-button secondary" onclick="imColour()">Colour test (10 s)</button></div>
     <label for="imEnc">JPEG encoder for the keys</label>
@@ -661,6 +662,7 @@ async function imPost(data,text){
   catch(e){ $('imMsg').textContent='No answer from the device.'; imHold=0; }
 }
 function imTest(){ imPost({small:$('imMode').value,enc:$('imEnc').value},'Set. The keys are drawn again: look at the deck.'); }
+function imSplit(){ imPost({split:'1'},'Watch the top row: red, green, blue, yellow, purple, cyan, orange, white, grey. Which colours get pictures (UP or BIG) in the top row?'); }
 function imPic(){ imPost({picture:'1'},'For 20 seconds: UP on the left four columns, BIG on the right four, arrows pointing up.'); }
 function imColour(){ imPost({colour:'1'},'Rows should be red, green, blue and white for 10 seconds.'); }
 function showDeck(d){

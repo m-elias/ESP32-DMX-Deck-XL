@@ -68,6 +68,7 @@ void setLocked(bool on, const char *where);
 void setImageTest(bool small, int encoder);
 void colourTest();                // fills every key with a plain colour for 10 s, no images
 void pictureTest();               // PC-made JPEGs on every key for 20 s
+void splitTest();                 // tries other ways of splitting the images, one after another
 
 // Short JSON for the live (websocket) state: {"sup":..,"on":..,"br":..,...}
 String json();
