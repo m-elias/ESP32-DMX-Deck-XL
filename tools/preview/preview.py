@@ -98,7 +98,7 @@ WS_STATE = {"on": not CONSOLE, "forced": False, "mode": MODE, "held": False, "hb
                    "bad": 1, "err": 0},
             "active": 0 if CONSOLE else 3, "sv": 1, "master": 100, "fmode": "Normal", "fading": False,
             "stage": LEVELS, "faces": faces(), "page": PAGE, "locked": LOCKED, "hs": HS,
-            "deck": {"sup": True, "on": True, "st": "ready", "br": 60, "keys": 4, "presses": 12, "last": 2,
+            "deck": {"sup": True, "on": True, "st": "ready", "br": 60, "im": 0, "i420": False, "ifast": False, "keys": 4, "presses": 12, "last": 2,
                      "keyMs": 41, "fullMs": 690, "jpg": 2150, "err": 0, "model": "Stream Deck MK.2",
                      "pid": "0080", "serial": "A00SA0000000", "fw": "1.01.000", "msg": ""}}
 PAGES = {"network": "/network", "firmware": "/update", "users": "/users", "dmx": "/diagnostics",

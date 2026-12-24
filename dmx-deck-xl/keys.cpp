@@ -16,6 +16,8 @@ namespace keys {
 static volatile int s_corner = 10;
 void setCorner(int r) { s_corner = constrain(r, 0, 24); }
 int  corner() { return s_corner; }
+static volatile bool s_sub420 = false;
+void setSubsample(bool on) { s_sub420 = on; }
 
 static constexpr int MARGIN = 4;                 // keep text off the rounded key edge
 static constexpr int MAXW = SIZE - 2 * MARGIN;
@@ -155,7 +157,7 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
 
   JPEGENCODE enc;
   if (s_jpeg.open(out, (int)cap) != JPEGE_SUCCESS) return 0;
-  if (s_jpeg.encodeBegin(&enc, SIZE, SIZE, JPEGE_PIXEL_RGB565, JPEGE_SUBSAMPLE_444, JPEGE_Q_HIGH) != JPEGE_SUCCESS) {
+  if (s_jpeg.encodeBegin(&enc, SIZE, SIZE, JPEGE_PIXEL_RGB565, s_sub420 ? JPEGE_SUBSAMPLE_420 : JPEGE_SUBSAMPLE_444, JPEGE_Q_HIGH) != JPEGE_SUCCESS) {
     s_jpeg.close(); return 0;
   }
   s_jpeg.addFrame(&enc, (uint8_t *)s_canvas->getBuffer(), SIZE * 2);

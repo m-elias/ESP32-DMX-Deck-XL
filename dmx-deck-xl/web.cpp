@@ -298,6 +298,11 @@ static void addDmxRoutes() {
   server.on("/api/dmx/output", HTTP_POST, [](AsyncWebServerRequest *r) {
     dmx::setOutput(formArg(r, "on") == "1"); sendJson(r, dmxJson());
   });
+  server.on("/api/dmx/imgtest", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (formArg(r, "colour") == "1") { deck::colourTest(); sendJson(r, dmxJson()); return; }
+    const String e = deck::setImageTest(intArg(r, "mode", 0), formArg(r, "j420") == "1", formArg(r, "fast") == "1");
+    if (e.length()) r->send(400, "text/plain", e); else sendJson(r, dmxJson());
+  });
   // After the /api/dmx/... POST routes: a plain "/api/dmx" handler also matches "/api/dmx/...".
   server.on("/api/dmx", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, dmxJson()); });
 }

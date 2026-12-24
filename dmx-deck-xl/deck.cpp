@@ -328,6 +328,8 @@ void begin() { loadBrightness(); }
 bool supported() { return false; }
 bool connected() { return false; }
 String json() { return "{\"sup\":false}"; }
+String setImageTest(int, bool, bool) { return "This board can't host a deck."; }
+void colourTest() {}
 }  // namespace deck
 
 #else
@@ -345,7 +347,7 @@ String json() { return "{\"sup\":false}"; }
 namespace deck {
 
 // ---- USB log, shown on the DMX Test page (USB serial is the deck's port now) ----
-constexpr int LOG_LINES = 14, LOG_LEN = 96;
+constexpr int LOG_LINES = 20, LOG_LEN = 96;
 static char s_log[LOG_LINES][LOG_LEN];
 static int  s_logNext = 0;
 static std::atomic<uint32_t> s_logSeq{0};
@@ -393,7 +395,7 @@ static const Model MODELS[] = {
 };
 static Face s_sent[KEYS];
 static bool s_sentOk[KEYS];
-constexpr int IMG_REPORT = 1024, IMG_HEADER = 8, IMG_PAYLOAD = IMG_REPORT - IMG_HEADER;
+constexpr int IMG_REPORT = 1024, IMG_HEADER = 8;
 constexpr int IN_SIZE = 512;
 
 enum class State : uint8_t { Starting, Waiting, Ready, Other, Error };
@@ -415,6 +417,12 @@ static std::atomic<uint32_t> s_keysDown{0};
 static std::atomic<uint32_t> s_presses{0};
 static std::atomic<int>      s_lastKey{-1};
 static std::atomic<uint32_t> s_keyMs{0}, s_fullMs{0}, s_errors{0}, s_lastJpg{0};
+
+// Bench tests for the key images, see deck.h
+enum ImgMode : int { IMG_PKT64 = 0, IMG_PKT512 = 1, IMG_SMALL = 2, IMG_CONTROL = 3 };
+static std::atomic<int>  s_imgMode{IMG_PKT64};
+static std::atomic<bool> s_img420{false}, s_imgFast{false};
+static std::atomic<bool> s_imgRestart{false}, s_colourReq{false}, s_pollLog{false};
 
 static void setInfo(State st, const String &msg) {
   std::lock_guard<std::mutex> lk(infoMtx);
@@ -470,10 +478,13 @@ static void libTask(void *) {
   unsigned depth = USB_DWC.ghwcfg3_reg.dfifodepth;
   if (depth < 150 || depth > 1024) depth = 200;   // clock may be off before install: use the S3's value
   if (!useDefaults) {
+    // Image test with 512-byte packets: the big share goes to sending instead (136 lines),
+    // which leaves no room for 512-byte key reports, so keys are polled.
+    const unsigned ptx = s_imgMode == IMG_PKT512 ? 136 : 48;
     cfg.fifo_settings_custom.nptx_fifo_lines = 16;
-    cfg.fifo_settings_custom.ptx_fifo_lines  = 48;
-    cfg.fifo_settings_custom.rx_fifo_lines   = depth - 64;
-    logf("starting USB host (buffer %u lines: RX %u)", depth, depth - 64);
+    cfg.fifo_settings_custom.ptx_fifo_lines  = ptx;
+    cfg.fifo_settings_custom.rx_fifo_lines   = depth - 16 - ptx;
+    logf("starting USB host (buffer %u lines: RX %u, TX %u)", depth, depth - 16 - ptx, ptx);
   } else logf("starting USB host (standard buffers; keys by polling)");
   esp_err_t err = usb_host_install(&cfg);
   if (err != ESP_OK) {
@@ -562,7 +573,12 @@ static bool setFeature(uint8_t *d, uint16_t len) { return control(0x21, 0x09, 0x
 static bool getFeature(uint8_t id, uint8_t *d, uint16_t len) { d[0] = id; return control(0xA1, 0x01, 0x0300 | id, d, len); }
 
 static bool sendReport(const uint8_t *buf, int len) {
-  if (!s_epOut) return control(0x21, 0x09, 0x0200 | buf[0], (uint8_t *)buf, len);   // no OUT endpoint: SET_REPORT
+  if (!s_epOut || s_imgMode == IMG_CONTROL) {                                       // SET_REPORT (output)
+    if (control(0x21, 0x09, 0x0200 | buf[0], (uint8_t *)buf, len)) return true;
+    static uint32_t refused = 0;
+    if (refused++ < 5) logf("key image over the control channel: %s", statusName(s_ctlX->status));
+    return false;
+  }
   memcpy(s_outX->data_buffer, buf, len);
   s_outX->num_bytes = len;
   s_outX->device_handle = s_dev; s_outX->bEndpointAddress = s_epOut;
@@ -644,13 +660,19 @@ static bool openDevice(uint8_t addr) {
     // the deck really sends 512-byte packets, and a 64-byte limit made the
     // first key report an error that stopped the port.
     const bool isIn = ep->bEndpointAddress & 0x80;
-    if (!isIn && (ep->wMaxPacketSize & 0x7FF) > 64) {
+    logf("endpoint 0x%02x: %d-byte packets, interval %d", ep->bEndpointAddress, ep->wMaxPacketSize & 0x7FF, ep->bInterval);
+    if (!isIn && s_imgFast) ((usb_ep_desc_t *)ep)->bInterval = 1;
+    if (s_imgMode == IMG_PKT512 && (ep->wMaxPacketSize & 0x7FF) > 64) {
+      ((usb_ep_desc_t *)ep)->wMaxPacketSize = isIn ? 64 : 512;     // keys are polled
+    }
+    if (!isIn && s_imgMode != IMG_PKT512 && (ep->wMaxPacketSize & 0x7FF) > 64) {
       logf("endpoint 0x%02x says %d-byte packets; using 64 (full speed)", ep->bEndpointAddress, ep->wMaxPacketSize & 0x7FF);
       ((usb_ep_desc_t *)ep)->wMaxPacketSize = 64;
     }
     if (isIn) { s_epIn = ep->bEndpointAddress; inEp = ep; } else s_epOut = ep->bEndpointAddress;
   }
-  s_pollKeys = false;
+  s_pollKeys = s_imgMode == IMG_PKT512;
+  s_pollLog = true;
   esp_err_t ce = s_epIn ? usb_host_interface_claim(s_client, s_dev, s_ifc, 0) : ESP_ERR_NOT_FOUND;
   if (ce != ESP_OK && inEp && (inEp->wMaxPacketSize & 0x7FF) > 64) {
     // The USB buffers can't take the 512-byte key reports: open the interface
@@ -702,14 +724,16 @@ static bool sendKey(int key, const Face &f) {
   const size_t len = keys::draw(f.text, f.bg, f.fg, true, s_jpg, sizeof(s_jpg), nullptr, f.fill, f.fillBg);
   if (!len) return false;
   s_lastJpg = len;
+  // Small complete reports: each 64-byte packet has its own header and up to 56 bytes.
+  const size_t report = s_imgMode == IMG_SMALL ? 64 : IMG_REPORT, payload = report - IMG_HEADER;
   for (size_t sent = 0, page = 0; sent < len; page++) {
-    const size_t chunk = min(len - sent, (size_t)IMG_PAYLOAD);
+    const size_t chunk = min(len - sent, payload);
     const bool last = sent + chunk == len;
     s_rep[0] = 0x02; s_rep[1] = 0x07; s_rep[2] = key; s_rep[3] = last;
     s_rep[4] = chunk & 0xFF; s_rep[5] = chunk >> 8; s_rep[6] = page & 0xFF; s_rep[7] = page >> 8;
     memcpy(s_rep + IMG_HEADER, s_jpg + sent, chunk);
-    memset(s_rep + IMG_HEADER + chunk, 0, IMG_PAYLOAD - chunk);
-    if (!sendReport(s_rep, IMG_REPORT)) return false;
+    memset(s_rep + IMG_HEADER + chunk, 0, payload - chunk);
+    if (!sendReport(s_rep, report)) return false;
     sent += chunk;
   }
   s_keyMs = millis() - t0;
@@ -764,6 +788,37 @@ static void onKey(int k) {
   // Lock: held 2 s, see the deck task
 }
 
+// Polling: ask for the key report over the control channel (HID GET_REPORT, input),
+// at most every 25 ms. True = a press is waiting.
+static bool pollKeys() {
+  static uint32_t pollAt = 0, pollErrs = 0;
+  if (!s_pollKeys || !s_ready || millis() - pollAt < 25) return false;
+  pollAt = millis();
+  uint8_t r[64] = {};
+  if (control(0xA1, 0x01, 0x0100 | 0x01, r, sizeof(r))) {
+    if (s_pollLog.exchange(false)) logf("key poll answer: %02x %02x %02x %02x", r[0], r[1], r[2], r[3]);
+    processKeys(r, sizeof(r));
+  } else if (pollErrs++ < 3) logf("key poll failed: %s", statusName(s_ctlX->status));
+  return uxQueueMessagesWaiting(s_events) > 0;
+}
+
+// Fill Key Color (feature 0x03 0x06 key r g b): shows whether the screen and backlight
+// work, with no images involved. 10 s, then the normal keys again.
+static void runColourTest() {
+  static const uint8_t C[4][3] = { {255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255} };
+  int ok = 0;
+  for (int k = 0; k < KEYS && s_ready; k++) {
+    const uint8_t *c = C[k / COLS];
+    uint8_t b[32] = { 0x03, 0x06, (uint8_t)k, c[0], c[1], c[2] };
+    if (setFeature(b, 32)) ok++;
+  }
+  logf("colour test: %d of %d keys accepted", ok, KEYS);
+  for (int i = 0; i < 100 && s_ready; i++) vTaskDelay(pdMS_TO_TICKS(100));
+  Event e;                                  // drop presses made meanwhile, keep plug events
+  for (int n = uxQueueMessagesWaiting(s_events); n > 0 && xQueueReceive(s_events, &e, 0) == pdTRUE; n--)
+    if (e.ev != Ev::Key) xQueueSend(s_events, &e, 0);
+}
+
 static void deckTask(void *) {
   uint32_t lastHb = dmx::handbacks();
   int blinkPhase = -1;                 // -1 = not blinking; even = dark, odd = normal
@@ -773,6 +828,18 @@ static void deckTask(void *) {
   uint32_t fullT0 = 0;
   uint32_t infoAt = 0; int lastDevs = -1;
   for (;;) {
+    if (s_imgRestart.exchange(false)) {
+      logf("restarting for the image test");
+      vTaskDelay(pdMS_TO_TICKS(1000));      // let the web page have its answer
+      ESP.restart();
+    }
+    if (s_imgMode == IMG_PKT512 && s_fifoBad.exchange(false)) {
+      // The test's buffer sizes were refused: go back to the normal way.
+      prefs.putInt("imgmode", IMG_PKT64);
+      logf("512-byte packets: USB buffer sizes refused; back to 64");
+      vTaskDelay(pdMS_TO_TICKS(1500));
+      ESP.restart();
+    }
     if (s_fifoBad.exchange(false) && !prefs.getBool("fifobad", false)) {
       // Can't resize the buffers while running: remember, restart once with the
       // standard sizes (keys then come by polling). DMX stays safe (EN hold).
@@ -806,7 +873,7 @@ static void deckTask(void *) {
       continue;                         // drain events (presses) first
     }
     if (!s_ready) continue;
-    if (s_redrawAll.exchange(false)) for (bool &ok : s_sentOk) ok = false;
+    if (s_redrawAll.exchange(false)) { for (bool &ok : s_sentOk) ok = false; full = true; fullT0 = millis(); }
 
     // Forgot the admin password, and the board's BOOT button is inside the
     // enclosure: if an admin allowed it, Lock + Status held from power-up
@@ -862,15 +929,12 @@ static void deckTask(void *) {
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
 
-    // Polling: ask for the key report over the control channel (HID GET_REPORT, input).
-    static uint32_t pollAt = 0;
-    if (s_pollKeys && millis() - pollAt >= 25) {
-      pollAt = millis();
-      uint8_t r[64] = {};
-      static uint32_t pollErrs = 0;
-      if (control(0xA1, 0x01, 0x0100 | 0x01, r, sizeof(r))) processKeys(r, sizeof(r));
-      else if (pollErrs++ < 3) logf("key poll failed: %s", statusName(s_ctlX->status));
-      if (uxQueueMessagesWaiting(s_events)) continue;
+    if (pollKeys()) continue;
+    if (s_colourReq.exchange(false)) {
+      runColourTest();
+      for (bool &ok : s_sentOk) ok = false;
+      full = true; fullT0 = millis();
+      continue;
     }
 
     if (blinkPhase < 0 && s_brightDirty.exchange(false)) {
@@ -898,6 +962,7 @@ static void deckTask(void *) {
       if (s_sentOk[k] && f == s_sent[k]) continue;
       if (sendKey(k, f)) { s_sent[k] = f; s_sentOk[k] = true; }
       else { s_errors++; allSent = false; break; }
+      pollKeys();
       // Presses wait for no more than one key image.
       if (uxQueueMessagesWaiting(s_events)) { allSent = false; break; }
     }
@@ -906,8 +971,25 @@ static void deckTask(void *) {
   }
 }
 
+String setImageTest(int mode, bool sub420, bool fast) {
+  if (mode < IMG_PKT64 || mode > IMG_CONTROL) return "Unknown test.";
+  const bool restart = (mode == IMG_PKT512) != (s_imgMode == IMG_PKT512) || fast != s_imgFast;
+  // New firmware is confirmed after 30 s: a restart before that would go back to the old one.
+  if (restart && millis() < 40000) return "Wait until the board has been on for 40 seconds, then try again.";
+  prefs.putInt("imgmode", mode); prefs.putBool("img420", sub420); prefs.putBool("imgfast", fast);
+  logf("image test: way %d%s%s", mode + 1, sub420 ? ", JPEG 4:2:0" : "", fast ? ", fast packets" : "");
+  if (restart) { s_imgRestart = true; return String(); }
+  s_imgMode = mode; s_img420 = sub420; keys::setSubsample(sub420);
+  s_redrawAll = true;
+  return String();
+}
+void colourTest() { s_colourReq = true; }
+
 void begin() {
   loadBrightness();
+  s_imgMode = constrain(prefs.getInt("imgmode", IMG_PKT64), (int)IMG_PKT64, (int)IMG_CONTROL);
+  s_img420 = prefs.getBool("img420", false); keys::setSubsample(s_img420);
+  s_imgFast = prefs.getBool("imgfast", false);
   s_prevVprintf = esp_log_set_vprintf(idfLog);
   s_events  = xQueueCreate(16, sizeof(Event));
   s_outDone = xSemaphoreCreateBinary();
@@ -938,6 +1020,7 @@ String json() {
   j += ",\"last\":" + String((int)s_lastKey) + ",\"keyMs\":" + String((unsigned long)s_keyMs);
   j += ",\"fullMs\":" + String((unsigned long)s_fullMs) + ",\"jpg\":" + String((unsigned long)s_lastJpg);
   j += ",\"err\":" + String((unsigned long)s_errors) + ",\"poll\":" + String(s_pollKeys ? "true" : "false");
+  j += ",\"im\":" + String((int)s_imgMode) + ",\"i420\":" + String(s_img420 ? "true" : "false") + ",\"ifast\":" + String(s_imgFast ? "true" : "false");
   std::lock_guard<std::mutex> lk(infoMtx);
   jsonStr(j, "model", s_model); jsonStr(j, "pid", s_pid);
   jsonStr(j, "serial", s_serial); jsonStr(j, "fw", s_fw); jsonStr(j, "msg", s_msg);

@@ -26,6 +26,8 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 // are unaffected.
 void   setCorner(int radiusPx);
 int    corner();
+// Bench test: encode with half-resolution colour (JPEG 4:2:0) instead of 4:4:4.
+void   setSubsample(bool on);
 
 // fill: 0-255 of the key's height filled from the bottom with fillRgb (a hold's progress).
 size_t draw(const char *text, uint32_t bg, uint32_t fg, bool flip,

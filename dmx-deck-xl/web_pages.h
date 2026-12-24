@@ -610,6 +610,20 @@ const char DMX_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawlitera
       <div class="status-item"><span>USB errors</span><span id="dkErr">—</span></div>
     </div>
     <p class="hint" id="dkMsg"></p>
+    <h3 style="margin:14px 0 6px">Key image tests</h3>
+    <label for="imMode">How images are sent</label>
+    <select id="imMode" onchange="imTest()">
+      <option value="0">1. 64-byte packets (as before)</option>
+      <option value="1">2. 512-byte packets (restarts)</option>
+      <option value="2">3. Small complete messages</option>
+      <option value="3">4. Control channel</option>
+    </select>
+    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0"><span>Other JPEG type (4:2:0)</span>
+      <input type="checkbox" id="im420" onchange="imTest()" style="width:28px;height:28px;flex:none"></label>
+    <label class="row" style="justify-content:space-between;cursor:pointer;margin:10px 0"><span>Fast packets (restarts)</span>
+      <input type="checkbox" id="imFast" onchange="imTest()" style="width:28px;height:28px;flex:none"></label>
+    <div class="btn-row"><button class="touch-button secondary" onclick="imColour()">Colour test (10 s)</button></div>
+    <p class="hint" id="imMsg" style="min-height:1.4em"></p>
     <pre id="dkLog" style="font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;background:#1b222c;border-radius:8px;padding:8px 10px;margin:10px 0;color:#b8c2cc"></pre>
     <p class="hint">Keys are numbered 1-32, left to right from the top row (8 to a row). The deck plugs into this board's USB-C port, powered from the shield's 5 V terminal.</p>
   </div>
@@ -639,6 +653,14 @@ function show(s){
   $('inErr').textContent=n.bad+' / '+n.err;
   showDeck(s.deck);
 }
+let imHold=0;
+async function imPost(data,text){
+  $('imMsg').textContent='…'; imHold=Date.now()+3000;
+  try{ const r=await post('/api/dmx/imgtest',data); if(r.ok) $('imMsg').textContent=text; else{ $('imMsg').textContent=await r.text(); imHold=0; } }
+  catch(e){ $('imMsg').textContent='No answer from the device.'; imHold=0; }
+}
+function imTest(){ imPost({mode:$('imMode').value,j420:$('im420').checked?'1':'0',fast:$('imFast').checked?'1':'0'},'Set. Look at the deck; if the board restarts, give it 15 seconds.'); }
+function imColour(){ imPost({colour:'1'},'Rows should be red, green, blue and white for 10 seconds.'); }
 function showDeck(d){
   $('deckCard').style.display=d&&d.sup?'':'none';
   if(!d||!d.sup) return;
@@ -655,6 +677,7 @@ function showDeck(d){
   $('dkFull').textContent=d.fullMs?d.fullMs+' ms':'—';
   $('dkErr').textContent=d.err;
   $('dkMsg').textContent=d.msg||'';
+  if(Date.now()>imHold&&document.activeElement!==$('imMode')){ $('imMode').value=d.im; $('im420').checked=d.i420; $('imFast').checked=d.ifast; }
   $('dkLog').textContent=(d.log||[]).join('\n')||'(no USB messages yet)';
 }
 // Live connection: the device pushes every change. Reconnects on its own.
@@ -684,14 +707,18 @@ async function restoreBackup(f,ui){
   const msg=ui.msg, note=ui.note||(()=>{});
   const post=async(url,data)=>{const r=await fetch(url,{method:'POST',body:new URLSearchParams(data)});return {ok:r.ok,text:await r.text()};};
   let b; try{ b=JSON.parse(await f.text()); }catch(e){ msg('That file isn\'t a backup (not readable).',false); return false; }
-  if(b.app!==")rawliteral" APP_NAME R"rawliteral(" || !Array.isArray(b.presets) || !b.settings){ msg('That file isn\'t a backup from this kind of device.',false); return false; }
+  // A backup from the 15-key DMX Deck fits too, but not its Wi-Fi, name and passwords:
+  // both devices would answer to the same name.
+  const mk2=b.app==='DMX Deck';
+  if(mk2){ delete b.secrets; delete b.oper; delete b.host; }
+  if((b.app!==")rawliteral" APP_NAME R"rawliteral(" && !mk2) || !Array.isArray(b.presets) || !b.settings){ msg('That file isn\'t a backup from this kind of device.',false); return false; }
   if(b.format>1){ msg('That backup is from newer firmware. Update this device first, then restore.',false); return false; }
   let pw=null;
   if(ui.firstRun && !b.secrets){
     pw=ui.setupPw();
     if(pw===null){ msg('This backup has no passwords in it. Fill in a new admin password above, then press Restore again.',false); return false; }
   }
-  const what='presets, channel names and settings'+(b.secrets?', plus Wi-Fi ('+b.secrets.ssid+'), the device name ('+b.host+') and the sign-in passwords':'');
+  const what='presets, channel names and settings'+(b.secrets?', plus Wi-Fi ('+b.secrets.ssid+'), the device name ('+b.host+') and the sign-in passwords':'')+(mk2?' (a 15-key DMX Deck backup: its Wi-Fi, device name and passwords are left out)':'');
   if(!confirm('Restore '+what+' from '+f.name+'?'+(ui.firstRun?'':' This replaces what is on the device now.'))) return false;
   try{
     if(ui.firstRun){
