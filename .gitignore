@@ -1,4 +1,5 @@
 build/
+dmx-deck-xl/pages_gz.h
 *.bin
 .vscode/
 .DS_Store

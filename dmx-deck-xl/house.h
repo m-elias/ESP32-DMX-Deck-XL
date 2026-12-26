@@ -84,8 +84,11 @@ void   recallMask(uint32_t mask, uint16_t fadeDs);
 void   mergeInto(int n, uint32_t mask);     // what's playing saved into preset n: the lights it sets
 void   master(int pct);                  // Lights −/+ moved the master
 void   activate(int n);                  // preset n is on stage without a recall (saved while previewed)
+void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)
 void   bake(int n, int pct);             // preset n saved from the stage at master pct
 void   keepForUndo(int n);
 void   undo(int n);
+
+void setUpdating(bool on);          // a firmware update is being received (flash writes stall tasks)
 
 }  // namespace house

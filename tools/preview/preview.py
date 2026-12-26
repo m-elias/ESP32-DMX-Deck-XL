@@ -74,7 +74,8 @@ API = {
     "/api/status": {"fw": "v0.10.3", "mode": "connected", "ssid": "example-wifi", "hotspot": "DMX-Deck-XL-8B48",
                     "host": "dmx-deck-xl", "ip": "192.168.12.214", "linked": True, "rssi": -62, "closesIn": 0,
                     "uptime": 3725, "heap": 190000, "bssid": "4E:D9:E7:F3:43:EE", "channel": 11},
-    "/api/me": {"role": ROLE, "adminSet": True, "statusPublic": False, "operatorPassword": False, "sessions": 3},
+    "/api/me": {"role": "user" if ROLE == "operator" else ROLE, "adminSet": True, "button": True, "operatorPassword": False, "sessions": 3,
+                **({"user": {"name": "Operator"}} if ROLE == "operator" else {})},
     "/api/settings/dmx": SETTINGS,
     "/api/settings/ui": {"accent": "#4a8fcc", "default": "#4a8fcc"},
     "/api/settings/deck": {"maxBright": 50},
@@ -104,7 +105,8 @@ WS_STATE = {"on": not CONSOLE, "forced": False, "mode": MODE, "held": False, "hb
 PAGES = {"network": "/network", "firmware": "/update", "users": "/users", "dmx": "/diagnostics",
          "settings": "/settings", "presets": "/", "login": "/login", "setup": "/setup"}
 FILES = {**{v: k + ".html" for k, v in PAGES.items()}, "/lights": "presets.html",
-         "/touch.css": "touch.css", "/faders.js": "faders.js", "/restore.js": "restore.js", "/nav.js": "nav.js"}
+         "/touch.css": "touch.css", "/deck.css": "deck.css", "/faders.js": "faders.js", "/restore.js": "restore.js",
+         "/nav.js": "nav.js", "/webui.js": "webui.js"}
 
 
 def handle(route):
