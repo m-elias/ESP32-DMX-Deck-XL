@@ -11,3 +11,66 @@
 #define APP_HOTSPOT_PREFIX  "DMX-Deck-XL-"        // + last 4 hex digits of the MAC
 #define APP_FW_MARKER       "DMXDECK-FW-VERSION"  // must be in every firmware image
 #define APP_COOKIE          "dmxdeck"             // sign-in cookie name
+
+// ---- the shared web UI (src/webui, esp-webui-core): see its webui_config.h ----
+
+#define WEBUI_TABS "[['/','Lights','Lights'],['/settings','Settings','Settings'],['/users','Users','Users']," \
+                   "['/network','Network','Net'],['/update','Update','Update'],['/diagnostics','Diagnostics','Diag']]"
+// Factory reset also erases these (the Deck's own settings).
+#define WEBUI_APP_NAMESPACES "sys", "dmx", "scenes", "presets", "deck", "house"
+// The Deck's own styles (deck keys, fader strips, house lights), after the shared ones.
+#define WEBUI_HEAD_EXTRA "<link rel='stylesheet' href='/deck.css?v=" FW_VERSION "'>"
+#define WEBUI_SHORT_NAME "DMX Deck"
+
+// Low memory: below these, web requests get a short "busy" (503) and the page retries.
+// Sized for the Thing Plus (no extra memory): about 65 KB free when idle, and a normal
+// page load starts its requests with 33 KB or more free (dips to 13-25 KB come between
+// requests). One answer needs a send buffer of about 6 KB in one piece plus headers and
+// its text, so 16 KB / 6 KB keeps a margin without turning away ordinary page loads.
+// The Feather S3 has far more free, so it only gets here if something is really wrong.
+#define WEBUI_LOW_FREE  16384
+#define WEBUI_LOW_BLOCK 6144
+
+// Sign-in: the password alone decides (admin, or the operator password), and
+// operators can also ask for approval at the deck.
+#define WEBUI_SIGNIN_BY_PASSWORD 1
+#define WEBUI_SIGNIN_HINT "The admin or operator password."
+#define WEBUI_APPROVAL 1
+#define WEBUI_APPROVAL_ACCOUNT 0                       // the operator (users.cpp)
+#define WEBUI_APPROVAL_TEXT "Press this, then press the flashing key on the deck within 20 seconds."
+#define WEBUI_APPROVAL_WAITING "Waiting for a press on the deck\u2026"
+#define WEBUI_USER_PASSWORD 0                          // operators don't change the shared password
+
+// Backup & restore: the Deck's part (web.cpp appBackup writes it, this script
+// replays it). Same file layout as before the shared web UI, so older backups restore.
+#define WEBUI_BACKUP_WHAT "One file with the presets, channel names, house lights, deck and DMX settings."
+#define WEBUI_BACKUP_FORMAT "1"
+#define WEBUI_RESTORE_APP_JS R"js(
+    if(!Array.isArray(b.presets)||!b.settings) throw 'That file isn\'t a backup from this kind of device.';
+    let r;
+    if(b.house){                                          // house lights first: presets refer to them
+      note('Restoring house lights…');
+      const h=b.house, devs=(h.devices||[]).map(x=>[x.s,x.type,x.node,x.min||0,x.name].join('|')).join('\n');
+      r=await post('/api/house/config',{on:h.on&&h.pass?'1':'0',user:h.user||'house',pass:h.pass||'',devs,step:h.step||'',
+        ...(h.kauth?{kuser:h.kuser||'',khash:h.kauth}:{})});
+      if(!r.ok) throw 'House lights: '+r.text;
+    }
+    note('Restoring settings…');
+    const s=b.settings, d={first:s.first,count:s.count||16,fade:s.fade,fast:s.fast,slow:s.slow,mstep:s.mstep,hback:s.hback,blinks:s.blinks};
+    if(s.pwron!=null) d.pwron=s.pwron; if(s.mgrand!=null) d.mgrand=s.mgrand;   // count: 16 before v0.13
+    s.names.forEach((n,i)=>d['n'+i]=n);
+    r=await post('/api/settings/dmx',d); if(!r.ok) throw r.text;
+    if(s.max){ const mx={}; s.max.forEach((m,i)=>mx['m'+i]=m); r=await post('/api/settings/limits',mx); if(!r.ok) throw r.text; }
+    for(const sc of b.presets){
+      if(sc.n<2) continue;                                  // preset 1 (Off) is fixed
+      note('Restoring preset '+sc.n+'…');
+      r=await post('/api/presets/save',{n:sc.n,name:sc.name,levels:sc.levels.join(','),fade:sc.fade==null?'':sc.fade,op:sc.op?'1':'0',
+        ...(sc.zone!=null?{zone:sc.zone?'1':'0'}:{}),
+        ...(sc.house?{house:sc.house.map(x=>x[0]+':'+x[1]).join(',')}:{})});
+      if(!r.ok) throw 'Preset '+sc.n+': '+r.text;
+    }
+    if(b.deckMaxBright){ const dk={maxBright:b.deckMaxBright}; if(b.deckCorner!=null) dk.corner=b.deckCorner;
+      r=await post('/api/settings/deck',dk); if(!r.ok) throw r.text; }
+    const oh=(b.secrets&&b.secrets.oper)||b.oper;         // the operator password (hash), with the passwords
+    if(oh){ r=await post('/api/users/operator',{hash:oh}); if(!r.ok) throw r.text; }
+)js"

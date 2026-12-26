@@ -15,13 +15,13 @@
 //   deck       opens the deck, reads its keys, draws and sends key images,
 //              and acts on presses (same actions as the Presets page)
 #include "deck.h"
-#include "net.h"
+#include "src/webui/net.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <atomic>
 #include "presets.h"
 #include "dmx.h"
-#include "auth.h"
+#include "src/webui/auth.h"
 #include "keys.h"
 #include "house.h"
 
@@ -34,11 +34,15 @@ static std::atomic<bool> s_brightDirty{true};
 static std::atomic<bool> s_resetAllowed{false};
 static std::atomic<bool> s_locked{false};
 static std::atomic<bool> s_lockHolding{false};
+static constexpr uint32_t LOCK_HOLD_MS = 2000;      // Lock key held this long: lock / unlock
+static std::atomic<uint32_t> s_lockStart{0};        // millis() the Lock key went down
+static std::atomic<uint32_t> s_lockedAt{0};         // millis() the deck's Lock key last locked/unlocked
 static std::atomic<bool> s_redrawAll{false};
 // Preset key held: SAVE_HOLD_MS (3 s) saves the stage (master included) into the preset.
 static constexpr uint32_t SAVE_HOLD_MS = 3000;
 static constexpr uint32_t HOLD_SHOW_MS = 400;    // "Hold" (and the fill) from here
 static std::atomic<int>  s_presetHoldKey{-1};       // key being held (its recall waits for release)
+static std::atomic<int>  s_trimKey{-1};             // held preset key being trimmed with Lights -/+
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
 static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key went down
 static std::atomic<int>  s_savedKey{-1};
@@ -153,6 +157,11 @@ Face faceFor(int k, bool web) {
     const int n = presetForKey(k);
     const bool zone = presets::isZone(n);
     strlcpy(f.text, presets::get(n).name, sizeof(f.text));
+    if (!web && s_trimKey == k) {                 // held, Lights -/+ trimming it: its level
+      snprintf(f.text, sizeof(f.text), "%s\n(%d%%)", presets::get(n).name, presets::trimOf(n));
+      f.bg = 0x8A4500; f.fg = 0xFFFFFF;
+      return f;
+    }
     if (!web && s_presetHolding && s_presetHoldKey == k) {
       // The hold's progress, visible round a finger: saving fills the key from
       // the bottom up (green); undoing a save just made drains it (orange).
@@ -228,11 +237,26 @@ Face faceFor(int k, bool web) {
       if (con || lk) f.fg = DIM;
       break;
     }
-    case R_LOCK:
-      if (!web && s_lockHolding) strlcpy(f.text, "Hold", sizeof(f.text));     // keep holding: 2 s
-      else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
+    case R_LOCK: {
+      const uint32_t held = millis() - s_lockStart;
+      if (!web && s_lockHolding && held >= HOLD_SHOW_MS) {
+        // Like hold-to-save: locking fills the key red from the bottom up,
+        // unlocking drains the red away.
+        const float p = constrain((float)(held - HOLD_SHOW_MS) / (LOCK_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
+        strlcpy(f.text, s_locked ? "Hold to\nunlock" : "Hold\nto lock", sizeof(f.text));
+        f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x9C2A1E;
+        f.fill = (uint8_t)lroundf((s_locked ? 1.f - p : p) * 255);
+        f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
+      } else if (!web && s_lockedAt && millis() - s_lockedAt < 1500) {   // flash 3 times, then the word
+        const uint32_t t = millis() - s_lockedAt;
+        const bool flash = t < 600 && (t / 100) % 2 == 0;
+        strlcpy(f.text, s_locked ? "Locked" : "Lock", sizeof(f.text));   // "Unlocked" is too wide
+        if (s_locked) { f.bg = flash ? 0xE74C3C : 0x9C2A1E; f.fg = flash ? 0x000000 : 0xFFFFFF; }
+        else if (flash) { f.bg = 0xDDE2E8; f.fg = 0x000000; }
+      } else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
       else strlcpy(f.text, "Lock", sizeof(f.text));
       break;
+    }
     case R_PAGE:
       strlcpy(f.text, s_page ? "< Presets" : "Lights >", sizeof(f.text));
       f.bg = NAV_BG;
@@ -746,7 +770,18 @@ static void onKey(int k) {
   else if (r == R_HOUSE) houseTap(k % COLS);
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
     const int other = keyOf(s_page, r == R_LIGHTS_DOWN ? R_LIGHTS_UP : R_LIGHTS_DOWN);
-    if (con) {}
+    // A playing preset's key held down: Lights -/+ trims that preset only (both
+    // together: back to as saved). Its key then neither saves nor recalls.
+    int held = -1;
+    for (int j = 0; j < KEYS && !con; j++)
+      if ((s_keysDown & (1u << j)) && roleOf(j) == R_PRESET && presetForKey(j) >= 2 && presets::playing(presetForKey(j))) { held = j; break; }
+    if (held >= 0) {
+      if (s_presetHoldKey == held) { s_presetHoldKey = -1; s_presetHolding = false; }
+      s_trimKey = held;
+      const bool both = other >= 0 && (s_keysDown & (1u << other));
+      presets::trim(presetForKey(held), both ? 0 : r == R_LIGHTS_UP ? 1 : -1);
+    }
+    else if (con) {}
     else if (other >= 0 && (s_keysDown & (1u << other))) presets::masterReset();   // both together: 100 %
     else presets::masterStep(r == R_LIGHTS_UP ? 1 : -1);
   }
@@ -828,8 +863,10 @@ static void deckTask(void *) {
     const bool lockDown = lockK >= 0 && (s_keysDown & (1u << lockK));              // Lock is on page 1
     const bool statusDown = statusK >= 0 && (s_keysDown & (1u << statusK));
     if (lockDown && !statusDown) {
-      if (!lockAt) { lockAt = millis(); lockDone = false; }
-      else if (!lockDone && millis() - lockAt >= 2000) { setLocked(!s_locked, "on the deck"); lockDone = true; }
+      if (!lockAt) { lockAt = millis(); lockDone = false; s_lockStart = lockAt; }
+      else if (!lockDone && millis() - lockAt >= LOCK_HOLD_MS) {
+        setLocked(!s_locked, "on the deck"); lockDone = true; s_lockedAt = millis();
+      }
     } else lockAt = 0;
     s_lockHolding = lockAt && !lockDone;
 
@@ -861,6 +898,7 @@ static void deckTask(void *) {
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
+    { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
 
     // Polling: ask for the key report over the control channel (HID GET_REPORT, input).
     static uint32_t pollAt = 0;

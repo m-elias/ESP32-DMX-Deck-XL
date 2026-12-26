@@ -48,6 +48,7 @@ static int post(const String &host, const String &path, const std::string &body,
     else if (setCookie && lower.startsWith("set-cookie:")) *setCookie += line.substring(11) + ";";
   }
   resp.clear();
+  if (len > 0 && len < 8192) resp.reserve(len);     // one allocation, not repeated growth
   while (millis() - t0 < TIMEOUT_MS && (len < 0 || (long)resp.size() < len)) {
     const int n = cl.available();
     if (n > 0) {
@@ -71,11 +72,15 @@ static String cookieValue(const String &all, const char *name) {
   return v;
 }
 
+// Reply and decrypted text: kept between calls (only the kasa task calls in here), so a
+// check every few seconds reuses the same memory instead of new pieces each time.
+static std::string s_resp, s_json;
+
 static bool handshake(Conn &c, const uint8_t auth[32], String &err) {
   c.reset();
   uint8_t local[16];
   esp_fill_random(local, sizeof(local));
-  std::string resp; String sc;
+  std::string &resp = s_resp; String sc;
   int st = post(c.host, "/app/handshake1", std::string((const char *)local, 16), "", resp, &sc);
   if (st != 200 || resp.size() != 48) { err = st ? "handshake1 HTTP " + String(st) : "no answer"; return false; }
   const uint8_t *remote = (const uint8_t *)resp.data();
@@ -97,7 +102,8 @@ static bool handshake(Conn &c, const uint8_t auth[32], String &err) {
 }
 
 // One SMART request; re-does the handshake if needed (once).
-static bool call(Conn &c, const uint8_t auth[32], const String &method, const String &params, String &result, String &err) {
+// The reply's text is left in s_json (no copy).
+static bool call(Conn &c, const uint8_t auth[32], const String &method, const String &params, String &err) {
   for (int attempt = 0; attempt < 2; attempt++) {
     if (!c.ready || (int32_t)(millis() - c.expiresAt) >= 0) {
       if (!handshake(c, auth, err)) return false;
@@ -107,14 +113,12 @@ static bool call(Conn &c, const uint8_t auth[32], const String &method, const St
     j += ",\"request_time_milis\":" + String((uint32_t)millis()) + ",\"terminal_uuid\":\"ZG14LWRlY2s=\"}";
     int32_t seq;
     const std::string body = c.s.encrypt(std::string(j.c_str()), seq);
-    std::string resp;
+    std::string &resp = s_resp;
     const int st = post(c.host, "/app/request?seq=" + String(seq), body, c.cookie, resp, nullptr);
     if (st == 403 || st == 401) { c.reset(); continue; }          // session ended: new handshake
     if (st != 200) { c.reset(); err = st ? "HTTP " + String(st) : "no answer"; return false; }
-    std::string json;
-    if (!c.s.decrypt(resp, seq, json)) { c.reset(); err = "bad reply"; return false; }
-    result = String(json.c_str());
-    if (result.indexOf("\"error_code\":0") < 0) { err = "error " + result.substring(0, 60); return false; }
+    if (!c.s.decrypt(resp, seq, s_json)) { c.reset(); err = "bad reply"; return false; }
+    if (s_json.find("\"error_code\":0") == std::string::npos) { err = ("error " + s_json.substr(0, 60)).c_str(); return false; }
     return true;
   }
   err = "session refused";
@@ -122,17 +126,15 @@ static bool call(Conn &c, const uint8_t auth[32], const String &method, const St
 }
 
 bool getOn(Conn &c, const uint8_t auth[32], bool &on, String &err) {
-  String r;
-  if (!call(c, auth, "get_device_info", "", r, err)) return false;
-  const int i = r.indexOf("\"device_on\":");
-  if (i < 0) { err = "no device_on"; return false; }
-  on = r.substring(i + 12, i + 16) == "true";
+  if (!call(c, auth, "get_device_info", "", err)) return false;
+  const size_t i = s_json.find("\"device_on\":");
+  if (i == std::string::npos) { err = "no device_on"; return false; }
+  on = s_json.compare(i + 12, 4, "true") == 0;
   return true;
 }
 
 bool setOn(Conn &c, const uint8_t auth[32], bool on, String &err) {
-  String r;
-  return call(c, auth, "set_device_info", on ? "{\"device_on\":true}" : "{\"device_on\":false}", r, err);
+  return call(c, auth, "set_device_info", on ? "{\"device_on\":true}" : "{\"device_on\":false}", err);
 }
 
 String normMac(const String &s) {

@@ -1,7 +1,9 @@
 // ESP32-DMX-Deck-XL — house lights over MQTT (see house.h)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "house.h"
-#include "net.h"            // jsonEscape
+#include "memwatch.h"
+#include "src/webui/webui.h"
+#include "src/webui/net.h"            // jsonEscape
 #include "presets.h"
 #include <Preferences.h>
 #include <PicoMQTT.h>
@@ -42,6 +44,7 @@ static Fade s_fade[LIGHTS];
 // Dimmers the active preset turned on: their level at master 100 %.
 static int     s_activeLook = 0;
 static bool    s_scaled[LIGHTS];
+static bool    s_ctrl[LIGHTS];      // the playing preset(s) set this light (not Leave)
 static float   s_base[LIGHTS];
 static int     s_master = 100;
 
@@ -132,6 +135,30 @@ static int slotForTopic(const char *topic, const char **rest) {
   return -1;
 }
 
+// What the deck last told each light, to notice a change made at the light itself
+// (wall switch, Kasa app, ESPHome page) while a preset that sets it is playing.
+static constexpr uint32_t SETTLE_MS = 3000;   // reports this soon after a command can be old news
+static bool     s_cmdKnown[LIGHTS];
+static bool     s_cmdOn[LIGHTS];
+static uint8_t  s_cmdLevel[LIGHTS];
+static uint32_t s_cmdAt[LIGHTS];
+static void commanded(int s, bool on, uint8_t level) {
+  s_cmdKnown[s] = true; s_cmdOn[s] = on; s_cmdLevel[s] = level; s_cmdAt[s] = millis();
+}
+// After a light reports its state (mtx held).
+static void checkHand(int s) {
+  if (!s_ctrl[s] || !s_cmdKnown[s] || s_fade[s].active || s_want[s].pending) return;
+  if (millis() - s_cmdAt[s] < SETTLE_MS) return;
+  const Live &l = s_live[s];
+  const bool dim = s_dev[s].type == Dimmer;
+  if (l.on == s_cmdOn[s] && !(dim && l.on && abs((int)l.level - (int)s_cmdLevel[s]) > 4)) return;
+  commanded(s, l.on, l.level);                 // the new state is the one to compare with now
+  if (dim && s_scaled[s])                       // Lights -/+ and saving start from it
+    s_base[s] = l.on ? (s_master > 0 ? l.level * 100.0f / s_master : l.level) : 0;
+  logf("%s changed at the light (%s)", s_dev[s].name, l.on ? (dim ? (String(lroundf(l.level / 2.55f)) + " %").c_str() : "on") : "off");
+  presets::markManual();
+}
+
 static void onMessage(char *topic, char *payload) {
   std::lock_guard<std::mutex> lk(mtx);
   const char *rest;
@@ -148,7 +175,8 @@ static void onMessage(char *topic, char *payload) {
   } else if (s_dev[s].type == Switch && !strcmp(rest, "switch/switch/state")) {
     l.online = true;
     l.on = !strcmp(payload, "ON");
-  }
+  } else return;
+  checkHand(s);
 }
 
 // ---- storage ----
@@ -213,11 +241,15 @@ static void kasaDiscover() {
   }
   if (!n) logf("Kasa discovery: no switch answered");
 }
-constexpr uint32_t KASA_POLL_MS = 2000;     // each switch is asked its state this often
+// Each switch is asked its state this often (commands go out at once). Each check is a
+// new connection and about 10 KB of memory for a moment on a board without extra memory,
+// so with several switches the checks are spread out evenly, never back to back.
+constexpr uint32_t KASA_POLL_MS = 5000;
+constexpr uint32_t KASA_GAP_MS  = 300;       // at least this between two checks
 
 static void kasaTask(void *) {
   uint32_t lastPoll[LIGHTS] = {0};
-  uint32_t lastDiscover = 0; bool discovered = false;
+  uint32_t lastDiscover = 0, lastCheck = 0; bool discovered = false;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(50));
     if (!s_on || !s_kasaSet || !WiFi.isConnected()) continue;
@@ -245,12 +277,15 @@ static void kasaTask(void *) {
     {
       std::lock_guard<std::mutex> lk(mtx);
       memcpy(auth, s_kasaAuth, 32);
-      uint32_t oldest = 0;
+      uint32_t oldest = 0; int n = 0;
+      for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type == Kasa) n++;
+      // Spread: with n switches, one check every KASA_POLL_MS / n (at least KASA_GAP_MS).
+      const bool checkDue = millis() - lastCheck >= max(KASA_GAP_MS, n ? KASA_POLL_MS / n : KASA_POLL_MS);
       for (int s = 0; s < LIGHTS; s++) {
         if (s_dev[s].type != Kasa) continue;
         if (s_want[s].pending) { slot = s; cmd = true; wantOn = s_want[s].on; s_want[s].pending = false; break; }
         const uint32_t age = millis() - lastPoll[s];
-        if (age >= KASA_POLL_MS && age >= oldest) { oldest = age; slot = s; }
+        if (checkDue && age >= KASA_POLL_MS && age >= oldest) { oldest = age; slot = s; }
       }
       if (slot >= 0) {
         host = s_dev[slot].node;
@@ -264,11 +299,15 @@ static void kasaTask(void *) {
       if (s_live[slot].online) { s_live[slot].online = false; logf("%s offline (not found on the network)", s_dev[slot].name); }
       continue;
     }
+    if (!cmd) lastCheck = millis();
     kasa::Conn &c = s_kconn[slot];
     if (c.host != host) { c = kasa::Conn(); c.host = host; }
     String err; bool ok, on = wantOn;
+    memwatch::mark(memwatch::Kasa);
+    const uint32_t lowBefore = webui::memLowest(), t0 = millis();
     if (cmd) ok = kasa::setOn(c, auth, wantOn, err);
     else ok = kasa::getOn(c, auth, on, err);
+    memwatch::after(memwatch::Kasa, lowBefore, t0);
     lastPoll[slot] = millis();
     std::lock_guard<std::mutex> lk(mtx);
     if (s_dev[slot].type != Kasa) continue;                              // list changed meanwhile
@@ -276,6 +315,7 @@ static void kasaTask(void *) {
     if (ok) {
       if (!l.online) logf("%s connected (Kasa %s)", s_dev[slot].name, host.c_str());
       s_kfail[slot] = 0; l.online = true; l.on = on;
+      if (!cmd) checkHand(slot);
     } else if (++s_kfail[slot] >= 2 && l.online) {       // one miss can be Wi-Fi; two = offline
       l.online = false;
       logf("%s offline (Kasa %s: %s)", s_dev[slot].name, host.c_str(), err.c_str());
@@ -303,6 +343,7 @@ void begin() {
 // ---- sending ----
 static void send(int s, const Want &w) {
   const String t = base(s) + "command";
+  memwatch::mark(memwatch::Mqtt);
   if (s_dev[s].type == Switch) { s_broker->publish(t, String(w.on ? "ON" : "OFF")); return; }
   String j;
   if (!w.on || !w.level) j = "{\"state\":\"OFF\"";
@@ -312,13 +353,18 @@ static void send(int s, const Want &w) {
 
 void loop() {}
 
+// A firmware update writes to flash, which stalls this task for a few hundred ms at a
+// time: expected then, so not logged (it filled the log during every update).
+static volatile bool s_updating = false;
+void setUpdating(bool on) { s_updating = on; }
+
 static void loopOnce() {
   static uint32_t lastLoop = 0;
   const uint32_t t0 = millis();
-  if (lastLoop && t0 - lastLoop > 300) logf("house task held up for %lu ms", (unsigned long)(t0 - lastLoop));
+  if (lastLoop && t0 - lastLoop > 300 && !s_updating) logf("house task held up for %lu ms", (unsigned long)(t0 - lastLoop));
   s_broker->loop();
   const uint32_t t1 = millis();
-  if (t1 - t0 > 300) logf("broker busy for %lu ms", (unsigned long)(t1 - t0));
+  if (t1 - t0 > 300 && !s_updating) logf("broker busy for %lu ms", (unsigned long)(t1 - t0));
   lastLoop = t1;
   Want todo[LIGHTS]; bool any = false;
   {
@@ -330,7 +376,7 @@ static void loopOnce() {
         const uint32_t el = now - f.start;
         const bool done = el >= f.dur;
         const int lv = done ? f.to : f.from + ((int)f.to - f.from) * (int)el / (int)f.dur;
-        f.last = now;
+        f.last = now; s_cmdAt[s] = now;
         if (done) f.active = false;
         s_want[s].pending = true; s_want[s].level = (uint8_t)lv;
         s_want[s].on = lv > 0 || !done;                 // stays on until the fade down ends
@@ -348,7 +394,8 @@ static void loopOnce() {
 // Queue a command for a connected light (mtx held). A light that isn't
 // connected is skipped: a stale command arriving later would surprise people.
 static void want(int s, bool on, int level, uint16_t transDs) {
-  if (!s_on || !s_dev[s].type || !s_live[s].online) return;
+  if (!s_on || !s_dev[s].type) return;
+  if (!s_live[s].online) { s_cmdKnown[s] = false; return; }
   s_fade[s].active = false;
   if (s_dev[s].type == Dimmer && transDs > 0) {            // faded from loop()
     const int to = on ? constrain(level, 0, 255) : 0;
@@ -356,6 +403,7 @@ static void want(int s, bool on, int level, uint16_t transDs) {
     if (from != to) {
       Fade &f = s_fade[s];
       f.active = true; f.from = from; f.to = to; f.start = millis(); f.dur = transDs * 100UL; f.last = 0;
+      commanded(s, to > 0, (uint8_t)to);
       return;                                   // the page follows what the dimmer reports
     }
   }
@@ -364,6 +412,7 @@ static void want(int s, bool on, int level, uint16_t transDs) {
   w.level = (uint8_t)constrain(level, 0, 255); w.transDs = transDs;
   // Show it straight away; the light's own report follows.
   s_live[s].on = w.on; if (s_dev[s].type == Dimmer && w.on) s_live[s].level = w.level;
+  commanded(s, w.on, w.level);
 }
 
 int stepMs() { return s_stepMs; }
@@ -416,6 +465,8 @@ void set(int slot, int value) {
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_dev[slot].type) return;
   want(slot, value > 0, value, 0);
+  // Changing a light the playing preset sets: the preset key shows it was changed by hand.
+  if (s_ctrl[slot]) presets::markManual();
   // A dimmer the preset is scaling: this is its new level at the current master.
   if (s_dev[slot].type == Dimmer && s_scaled[slot])
     s_base[slot] = s_master > 0 ? value * 100.0f / s_master : value;
@@ -581,7 +632,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
-    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_kip[s] = "";
+    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
@@ -664,17 +715,13 @@ static Look merged(uint32_t mask) {
 }
 static void applyLocked(const Look &l, uint16_t fadeDs) {
   s_master = 100;
-  const bool grand = presets::grandMaster();
   for (int s = 0; s < LIGHTS; s++) {
     s_scaled[s] = false;
+    s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (!s_dev[s].type || l.mode[s] == Leave) continue;
-    const bool dim = s_dev[s].type == Dimmer;
-    // Grand master: like the stage channels, a dimmer saved above 10 % is at full
-    // (the master then scales it), one at 10 % or below is off.
-    const uint8_t lvl = !dim ? 0 : grand ? (l.level[s] > presets::GRAND_ON ? 255 : 0) : l.level[s];
-    const bool on = l.mode[s] == On && (!dim || lvl);
-    want(s, on, dim ? (on ? lvl : 0) : on, min<uint16_t>(fadeDs, 600));
-    if (dim && on) { s_scaled[s] = true; s_base[s] = lvl; }
+    const bool dim = s_dev[s].type == Dimmer, on = l.mode[s] == On;
+    want(s, on, dim ? (on ? l.level[s] : 0) : on, min<uint16_t>(fadeDs, 600));
+    if (dim && on) { s_scaled[s] = true; s_base[s] = l.level[s]; }
   }
 }
 
@@ -720,6 +767,7 @@ void activate(int n) {
   s_activeLook = n; s_master = 100;
   for (int s = 0; s < LIGHTS; s++) {
     s_scaled[s] = s_dev[s].type == Dimmer && l.mode[s] == On;
+    s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (s_scaled[s]) s_base[s] = l.level[s];
   }
 }
@@ -730,13 +778,41 @@ void bake(int n, int pct) {
   Look &l = s_look[n - 1];
   bool changed = false;
   for (int s = 0; s < LIGHTS; s++) {
-    if (!s_scaled[s]) continue;
+    if (!s_dev[s].type) continue;
+    const bool dim = s_dev[s].type == Dimmer;
+    // A light the playing preset sets goes in as it is now, also if it was switched
+    // on or off by hand (at the light or on the Lights page).
+    if (s_ctrl[s] && s_live[s].online) {
+      const bool on = s_fade[s].active ? s_fade[s].to > 0 : s_want[s].pending ? s_want[s].on : s_live[s].on;
+      const uint8_t m = on ? On : Off;
+      if (l.mode[s] != m) { l.mode[s] = m; changed = true; }
+      if (!dim) continue;
+      if (!on) { s_scaled[s] = false; continue; }
+      if (!s_scaled[s]) {                        // turned on by hand: from now on it follows the master
+        s_scaled[s] = true;
+        s_base[s] = s_master > 0 ? s_live[s].level * 100.0f / s_master : s_live[s].level;
+      }
+    } else if (!s_scaled[s]) continue;
     // pct: the master baked into the preset (100 with a grand master, which stays).
     const uint8_t v = (uint8_t)constrain(lroundf(s_base[s] * pct / 100.0f), 1, 255);
     if (pct != 100) s_base[s] = v;
     if (l.mode[s] == On && l.level[s] != v) { l.level[s] = v; changed = true; }
   }
   if (pct != 100) s_master = 100;
+  if (changed) storeLook(n);
+}
+
+// Settings > DMX "scale presets": the preset's dimmer levels times f (capped at full).
+void scaleLook(int n, float f) {
+  if (n < 2 || n > presets::COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  Look &l = s_look[n - 1];
+  bool changed = false;
+  for (int s = 0; s < LIGHTS; s++) {
+    if (s_dev[s].type != Dimmer || l.mode[s] != On) continue;
+    const uint8_t v = (uint8_t)constrain(lroundf(l.level[s] * f), 1, 255);
+    if (v != l.level[s]) { l.level[s] = v; changed = true; }
+  }
   if (changed) storeLook(n);
 }
 

@@ -26,9 +26,25 @@ NAME=dmx-deck-xl
 TMP="$ROOT/build/tmp-$BOARD"
 mkdir -p "$ROOT/build" "$TMP"
 
+# The Deck's pages and files, gzipped from the text this build makes (version and
+# board included): about a third of the bytes, so a page load holds far less memory.
+# dmx-deck-xl/pages_gz.h isn't kept in git; without it the plain pages go out.
+case "$BOARD" in feather-s3) TARGET_DEF="-DCONFIG_IDF_TARGET_ESP32S3=1" ;; *) TARGET_DEF="" ;; esac
+PAGES="$TMP/pages"; mkdir -p "$PAGES/out"
+g++ -std=c++17 -I"$ROOT/tools/preview/stub" -I"$SKETCH_DIR" -DFW_VERSION="\"$VERSION\"" $TARGET_DEF ${EXTRA_FLAGS:-} \
+  -o "$PAGES/dump" "$ROOT/tools/preview/dump.cpp"
+(cd "$PAGES" && ./dump)
+python3 "$SKETCH_DIR/src/webui/tools/gzip_assets.py" --include "src/webui/webui.h" --out "$SKETCH_DIR/pages_gz.h" \
+  PRESETS_PAGE="$PAGES/out/presets.html" SETTINGS_PAGE="$PAGES/out/settings.html" \
+  DMX_PAGE="$PAGES/out/dmx.html" USERS_PAGE="$PAGES/out/users.html" \
+  DECK_CSS="$PAGES/out/deck.css" FADERS_JS="$PAGES/out/faders.js"
+
+# --wrap=esp_wifi_init: lets esp-webui-core cap Wi-Fi's buffers on boards without PSRAM
+# (WEBUI_WIFI_BUFS), so a burst of network traffic can't take all the free memory.
 arduino-cli compile \
   --fqbn "$FQBN" \
-  --build-property "compiler.cpp.extra_flags=-DFW_VERSION=\"$VERSION\" ${EXTRA_FLAGS:-}" \
+  --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=esp_wifi_init" \
+  --build-property "compiler.cpp.extra_flags=-DWEBUI_WRAP_WIFI_INIT -DFW_VERSION=\"$VERSION\" -DWS_MAX_QUEUED_MESSAGES=8 ${EXTRA_FLAGS:-}" \
   --output-dir "$TMP" \
   "$SKETCH_DIR"
 

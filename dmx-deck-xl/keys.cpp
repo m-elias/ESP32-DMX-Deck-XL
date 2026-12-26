@@ -41,31 +41,36 @@ static int textWidth(const String &s) {
   return w;
 }
 
-// Greedy word wrap. Returns false if a word is too wide or there are too many lines.
+// Greedy word wrap at spaces, and after hyphens ("dmx-deck" can break as
+// "dmx-" / "deck"). Returns false if a word is too wide or there are too many lines.
 static bool wrapWords(const String &text, int maxLines, String *lines, int &n) {
   n = 0;
   String cur;
-  int from = 0;
-  while (from <= (int)text.length()) {
-    int sp = text.indexOf(' ', from);
-    String word = text.substring(from, sp < 0 ? text.length() : sp);
-    from = sp < 0 ? text.length() + 1 : sp + 1;
-    if (word.isEmpty()) continue;
+  bool curEndsHyphen = false;                     // join the next piece without a space
+  size_t from = 0;
+  while (from < text.length()) {
+    size_t end = from;                            // the piece runs to a space or past a hyphen
+    while (end < text.length() && text[end] != ' ' && !(text[end] == '-' && end > from)) end++;
+    const bool hyphen = end < text.length() && text[end] == '-';
+    String word = text.substring(from, hyphen ? end + 1 : end);
+    from = hyphen ? end + 1 : end + 1;
+    if (word.isEmpty() || word == " ") continue;
     if (textWidth(word) > MAXW) return false;
-    String trial = cur.length() ? cur + " " + word : word;
-    if (textWidth(trial) <= MAXW) { cur = trial; continue; }
+    String trial = cur.length() ? cur + (curEndsHyphen ? "" : " ") + word : word;
+    if (textWidth(trial) <= MAXW) { cur = trial; curEndsHyphen = hyphen; continue; }
     if (n == maxLines) return false;
-    lines[n++] = cur; cur = word;
+    lines[n++] = cur; cur = word; curEndsHyphen = hyphen;
   }
   if (cur.length()) { if (n == maxLines) return false; lines[n++] = cur; }
   return true;
 }
 
-// Last resort: break anywhere (very long single words).
+// Last resort: break anywhere (very long single words); '\n' still starts a line.
 static void wrapChars(const String &text, int maxLines, String *lines, int &n) {
   n = 0;
   String cur;
   for (size_t i = 0; i < text.length() && n < maxLines; i++) {
+    if (text[i] == '\n') { if (cur.length()) lines[n++] = cur; cur = ""; continue; }
     String trial = cur + text[i];
     if (textWidth(trial) > MAXW && cur.length()) { lines[n++] = cur; cur = String(text[i]); }
     else cur = trial;

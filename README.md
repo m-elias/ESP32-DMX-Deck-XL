@@ -60,6 +60,8 @@ and take the wing above it. The wing's RJ45 jack is too tall to go under the Fea
 
 ```
 dmx-deck-xl/  The firmware (one Arduino sketch; project names are in app_config.h)
+  src/webui/  The shared web UI, sign-in, network and updates: a git submodule of
+              esp-webui-core (clone with --recurse-submodules)
 build/        Build output from scripts/build.sh (not in git)
 docs/         Mock-up images for this README
 tools/preview Screenshot the web pages with sample data (see its README)
@@ -79,7 +81,7 @@ scripts/build.sh feather-s3 v0.10.8
 
 Outputs in `build/`:
 
-- `*-ota.bin`: app only, for updating over Wi-Fi on the Update / Backup page. Keeps all settings.
+- `*-ota.bin`: app only, for updating over Wi-Fi on the Update page. Keeps all settings.
 - `*-usb.bin`: complete flash image (bootloader + partition table + app) to
   write at address `0x0` over USB. Resets all settings.
 
@@ -90,7 +92,7 @@ controller is left free to host the deck).
 ## First flash / full reset over USB
 
 > USB flashing the `-usb.bin` writes the whole flash, so it **resets all
-> settings**. For normal updates use the Update / Backup page.
+> settings**. For normal updates use the Update page.
 
 Use Chrome or Edge on a computer, with the 5 V supply disconnected:
 
@@ -115,7 +117,9 @@ device starts an open setup hotspot named `DMX-Deck-XL-XXXX`. Join it and open
   ready to use.
 
 When several access points share the network name, the device joins the
-strongest, and moves to a clearly stronger one if its signal gets weak.
+strongest, and moves to a clearly stronger one if its signal gets weak. The
+Network page can also give it a backup network and a fixed IP address per network
+(a fixed address is what the house lights' ESPHome devices need).
 
 ## Using it
 
@@ -195,12 +199,16 @@ up to 3 lines of about 7 characters, on the 96 px keys.
   brightness now in brackets (e.g. (120%)). Lights + can go past 100 % until every lit channel
   is at full (then it shows "(max)"). Press both together for 100 %. By default the
   brightness goes back to 100 % at each preset; Settings > DMX can make it stay
-  (a grand master: the keys are orange in this mode). With it, presets only
-  choose which lights are on: channels and house dimmers saved above 10 % play at
-  full times the brightness, the rest are off (saved levels are kept for switching back). **Fade:** cycles Fast / Normal / Slow.
-- **Deck −/+:** the deck's own backlight, up to the maximum set
+  (a grand master: the keys are orange in this mode, and presets play at their saved
+  levels times it; Settings > DMX can scale presets saved dimmed so each one's
+  brightest light is 100 %).
+- **One preset's level:** hold a playing preset's key and press Lights −/+ to change
+  just that preset (say one zone of a combination); both Lights keys put it back as
+  saved. It lasts until that preset is played alone; holding a key to save keeps it. **Fade:** cycles Fast / Normal / Slow.
+- **Deck −/+** (page 2): the deck's own backlight, up to the maximum set
   in Settings (default 50 %).
-- **Lock:** hold 2 s to lock or unlock. Locked: presets, lights, house lights,
+- **Lock** (page 1): hold 2 s to lock or unlock (the key fills red towards locking, drains
+  towards unlocking, then flashes). Locked: presets, lights, house lights,
   Lights −/+ and Fade do nothing on the deck and for operators on the web. Admins can unlock from
   the Lights page. Survives a restart.
 - When the console stops sending, the deck blinks its backlight as it takes over.
@@ -214,7 +222,7 @@ channel names, house lights, accent colour, Stream Deck brightness limit, factor
 The editor has name, fade, the channel levels, house lights, **Copy from stage**
 and **Copy … from** another preset (levels and house lights). While choosing
 a preset, the other function keys are dimmed and do nothing.
-Admins get a tab bar: Lights, Settings, Network, Update / Backup, Users, Diagnostics
+Admins get a tab bar: Lights, Settings, Users, Network, Update, Diagnostics
 (Net, Update and Diag on phones).
 
 **Diagnostics** (admin): DMX output and console signal, firmware and memory,
@@ -250,7 +258,7 @@ account they were set up with (Settings > House lights; only a hash of the login
 stored). Turn on Third-Party Compatibility in the app and turn off automatic firmware
 updates (e.g. `kasa --host <ip> ... feature auto_update_enabled False` with
 [python-kasa](https://github.com/python-kasa/python-kasa)). The deck asks each one
-its state every 2 s. Enter a switch by its MAC address (on its label) and the deck finds
+its state every 5 s (several switches are checked in turn, spread out). Enter a switch by its MAC address (on its label) and the deck finds
 its IP with TP-Link's discovery broadcast (UDP 20002), every 5 minutes and whenever it
 stops answering; or enter a fixed IP.
 
@@ -266,27 +274,29 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 | Role | How to sign in | Can do |
 |------|----------------|--------|
 | Admin | Admin password | Everything |
-| Operator | Operator password (optional), or **Ask at the booth** and press **Auth sign-in** on the deck within 20 s | Lights page; edit the presets an admin allows |
+| Operator | Operator password (optional), or **Ask for approval** and press **Auth sign-in** on the deck within 20 s | Lights page; edit the presets an admin allows |
 | Not signed in | — | Sign-in page only |
 
+- The sign-in page asks only for a password: the admin's signs in as admin,
+  the operator's as operator (so the two must differ).
 - Sign-ins are remembered per browser for 30 days from last use (16 at most).
 - Five wrong passwords pause sign-in for 30 s.
 - The pages use plain HTTP: keep the device on a staff/AV network, not guest Wi-Fi.
 
-**Forgotten admin password:** re-flash over USB and restore a backup. Or,
-if an admin turned on **Settings › Stream Deck › Allow password reset from
-the deck**: hold **Lock + Status** (page 1) while switching the device on, for about
-15 s. That clears the passwords; Wi-Fi, presets and settings stay.
-(The board's BOOT button does the same if you can reach it: hold 10–30 s
-to clear passwords, 30 s for a factory reset.)
+**Forgotten admin password:** hold the board's **BOOT** button 10–30 s and let go
+(30 s erases every setting). Or, if an admin turned on **Settings › Password reset
+from the deck**: hold **Lock + Status** (page 1) while switching the
+device on, for about 15 s. Either clears the admin password and signs everyone
+out; Wi-Fi, presets and settings stay.
 
 ## Updates and backups
 
-**Update / Backup** page:
+**Update** page:
 
 - **Install an update:** choose the `-ota.bin` file. The device restarts into
   it and confirms it after 30 s of normal running; if it crashes before
-  then, it goes back to the previous version. **Switch back** is also there.
+  then, it goes back to the previous version. **Switch back** is also there,
+  with a record of restarts (and crash reports) and the device log.
 - **Backup & restore:** one JSON file with presets, channel names and
   settings; optionally Wi-Fi, device name and passwords (the passwords are
   stored scrambled, but the Wi-Fi password is plain text).

@@ -25,6 +25,59 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   fits on a key. The firmware is for the XL only.
 - Unchanged on purpose: the firmware-image marker and the sign-in cookie, so builds
   from either project still pass the update check and nobody is signed out.
+- Merged from the 15-key DMX Deck: everything in v0.14.1 and v0.15.0 below.
+
+## v0.15.0
+The web pages, sign-in, network and updates now come from the shared web UI
+(esp-webui-core, in `dmx-deck-xl/src/webui`), the same as the other devices.
+Everyone signs in again once after this update. Wi-Fi, the device name, the
+admin and operator passwords, the accent colour, an uploaded icon, presets and
+settings carry over. Backups from earlier versions still restore.
+- Network: a backup Wi-Fi network, and a fixed IP address per network (checked
+  for clashes first; falls back to automatic if the gateway doesn't answer).
+- Update page: a record of restarts with crash reports, and the device log.
+- Pin any info tile (Network, Update) as a chip under the tabs.
+- Settings and other pages: cards fill the shortest column; Save buttons stay grey
+  until there's a change; messages float at the bottom, so pages never jump.
+- Tabs in the shared order: Lights, Settings, Users, Network, Update, Diagnostics.
+- The House lights settings are three cards (lights; ESPHome; Kasa account).
+- The board's BOOT button is named in the admins' recovery note (held 10 s it
+  clears the admin password). The deck's Lock + More reset now clears the admin
+  password only; the operator password stays.
+- Factory reset now also erases the presets.
+- House lights a playing preset sets (On or Off, not Leave): changing one by hand,
+  on the Lights page or at the light itself (wall switch, Kasa app), shows the
+  preset as changed (purple key). Saving what's playing stores each such light as
+  it is now, on or off and its dimmer level.
+- Fix: on a board without extra memory (ESP32 Thing Plus), streaming the preset
+  list and dropping stalled live pages keeps free memory from running out.
+- Fix: the first page load after an update fetched the shared style and script
+  files (about 60 KB) at once, which dipped free memory by about 35 KB on the
+  Thing Plus. They now go out gzipped (about 20 KB), and browsers keep them until
+  the next update. The Deck's own pages (Lights, Settings, Diagnostics, Users) go
+  out gzipped too: the Lights page is about 10 KB instead of 31 KB.
+- Kasa switches are checked every 5 s instead of 2 s, spread out when there are
+  several (up to 9 planned), with less memory per check.
+- Fix: a burst of Wi-Fi traffic could take nearly all free memory on a board without
+  extra memory (ESP32 Thing Plus). Wi-Fi's buffers are now capped there. Memory notes in the device log list the web requests going on,
+  and the house lights no longer log "held up" during a firmware update.
+
+## v0.14.1
+- Lights page, Edit a preset: Preview on stage now stays on until it's turned off
+  (switching presets, Save and Revert keep it on) and sits in the card with the
+  Save / Revert buttons.
+- Grand master ("Lights −/+ between presets: Stays") no longer plays every channel
+  above 10 % at full: presets play at their saved levels times the brightness, which
+  stays from preset to preset. New button in Settings > DMX: "Scale presets so the
+  brightest light is 100 %" (once, keeps each preset's balance, house dimmers too).
+- Deck: hold a playing preset's key and press Lights −/+ to change just that preset
+  (e.g. one zone in a combination); both Lights keys together put it back as saved.
+  The held key shows its level and won't save or play when let go. It lasts until
+  the preset is played alone again; holding a key to save keeps it.
+- Deck Lock key: holding it fills the key red towards locking, or drains the red
+  towards unlocking, then it flashes (like hold-to-save).
+- Deck key text can break after a hyphen, so the address key shows
+  "dmx-" / "deck" / ".local" instead of splitting the name mid-word.
 
 ## v0.14.0
 - Combining presets. On the deck, hold a preset's key and tap others to add them
