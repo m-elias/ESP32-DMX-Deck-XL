@@ -1,12 +1,9 @@
-// ESP32-DMX-Deck-XL — Elgato Stream Deck XL or MK.2 over USB host
+// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The deck plugs into the board's USB host port: the USB-A socket on the ESP32-P4, the
-// USB-C port on the ESP32-S3 (power then comes from the shield's 5 V terminal). The XL
-// needs the P4: it shows no key pictures over the S3's slower USB. The MK.2 works on
-// both. The layout follows the deck plugged in (remembered, so it's right at start-up).
-//
-// Stream Deck XL: 32 keys, 8 x 4, on two pages:
+// USB-C port on the ESP32-S3 (power then comes from the shield's 5 V terminal). It needs
+// the P4: over the S3's slower USB it shows no key pictures. 32 keys, 8 x 4, on two pages:
 //
 //   Page 1 (presets)                      Page 2 (lights)
 //   Off + the first 7 scenes              DMX channels 1-8
@@ -14,11 +11,6 @@
 //   house lights                          house lights
 //   Lights - Lights + Fade Zones-off      Lights - Lights + Revert Undo-save
 //   House-off Lock Status Lights >        Deck - Deck + Status < Presets
-//
-// Stream Deck MK.2: 15 keys, 5 x 3, the same two pages as the 15-key DMX Deck:
-//   Off + presets 2-10                    Off + presets 11-17, Keys - Keys +
-//   Lights - Lights + Fade Lock More >    Lights - Lights + Fade Address < Back
-// There every preset plays alone when tapped (zones are an XL layout thing).
 //
 // The Lights page shows the same keys. Key images are drawn on the device
 // (keys.cpp) and sent as JPEGs. All USB work runs in its own tasks, so the deck
@@ -29,10 +21,7 @@
 
 namespace deck {
 
-constexpr int MAX_KEYS = 32;
-bool xl();                        // the layout in use: XL (32 keys), else MK.2 (15)
-int  cols();                      // keys per row: 8 or 5
-int  keyCount();                  // 32 or 15
+constexpr int COLS = 8, ROWS = 4, KEYS = COLS * ROWS;
 
 void begin();
 bool supported();                 // this board can host the deck
@@ -53,7 +42,7 @@ struct Face {
   }
 };
 Face faceFor(int key, bool web = false);   // web: without the deck-only approval / reset messages
-String facesJson();             // every key, for the web pages
+String facesJson();             // all 32, for the web pages
 // Page 0 = presets, 1 = each light. The last key switches pages (on the deck and the web).
 int  page();
 void togglePage();
@@ -63,7 +52,7 @@ void channelTap(int i);           // page 2: DMX channel i (0-based) on at full 
 void houseTap(int i);             // house row key i (0-7)
 
 // Password reset from the deck (off unless an admin allows it): hold Lock +
-// Status (page 1; on the MK.2 Lock + More) while switching the device on, ~13 s in all (the deck is read
+// Status (page 1) while switching the device on, ~13 s in all (the deck is read
 // ~3 s after power-up, then 10 s of holding). Saved.
 bool resetAllowed();
 void setResetAllowed(bool on);

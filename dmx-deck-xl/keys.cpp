@@ -7,8 +7,6 @@
 #include <Adafruit_GFX.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSans12pt7b.h>
-#include <Fonts/FreeSansBold9pt7b.h>
-#include <Fonts/FreeSans9pt7b.h>
 #include <JPEGENC.h>
 #include <mutex>
 #include <algorithm>
@@ -19,17 +17,15 @@ static volatile int s_corner = 10;
 void setCorner(int r) { s_corner = constrain(r, 0, 24); }
 int  corner() { return s_corner; }
 
-// Per key size: text margin (off the rounded key edge), tile inset, and the fonts to try
-// in order. One size on every key (three lines fit, as "Master / - / 100%" needs); the
-// second isn't bold: a little narrower, for words like "Console".
+static constexpr int MARGIN = 4;                 // keep text off the rounded key edge
+static constexpr int MAXW = SIZE - 2 * MARGIN;
+
 struct FontStep { const GFXfont *font; int ascent, lineH, maxLines; };
-struct Layout { int size, margin, inset; FontStep steps[2]; };
-static const Layout LAYOUTS[] = {
-  { SIZE_XL,  4, 3, { { &FreeSansBold12pt7b, 17, 23, 3 }, { &FreeSans12pt7b, 17, 23, 3 } } },
-  { SIZE_MK2, 3, 2, { { &FreeSansBold9pt7b,  13, 17, 3 }, { &FreeSans9pt7b,  13, 17, 3 } } },
+static const FontStep STEPS[] = {
+  // One size on every key (12 pt: three lines fit, as "Master / - / 100%" needs).
+  { &FreeSansBold12pt7b, 17, 23, 3 },
+  { &FreeSans12pt7b,     17, 23, 3 },   // not bold: a little narrower, for words like "Console"
 };
-static const Layout *s_lay = &LAYOUTS[0];        // the one being drawn (under mtx)
-static int maxW() { return s_lay->size - 2 * s_lay->margin; }
 
 static std::mutex   mtx;
 static GFXcanvas16 *s_canvas = nullptr;
@@ -59,9 +55,9 @@ static bool wrapWords(const String &text, int maxLines, String *lines, int &n) {
     String word = text.substring(from, hyphen ? end + 1 : end);
     from = hyphen ? end + 1 : end + 1;
     if (word.isEmpty() || word == " ") continue;
-    if (textWidth(word) > maxW()) return false;
+    if (textWidth(word) > MAXW) return false;
     String trial = cur.length() ? cur + (curEndsHyphen ? "" : " ") + word : word;
-    if (textWidth(trial) <= maxW()) { cur = trial; curEndsHyphen = hyphen; continue; }
+    if (textWidth(trial) <= MAXW) { cur = trial; curEndsHyphen = hyphen; continue; }
     if (n == maxLines) return false;
     lines[n++] = cur; cur = word; curEndsHyphen = hyphen;
   }
@@ -76,7 +72,7 @@ static void wrapChars(const String &text, int maxLines, String *lines, int &n) {
   for (size_t i = 0; i < text.length() && n < maxLines; i++) {
     if (text[i] == '\n') { if (cur.length()) lines[n++] = cur; cur = ""; continue; }
     String trial = cur + text[i];
-    if (textWidth(trial) > maxW() && cur.length()) { lines[n++] = cur; cur = String(text[i]); }
+    if (textWidth(trial) > MAXW && cur.length()) { lines[n++] = cur; cur = String(text[i]); }
     else cur = trial;
   }
   if (cur.length() && n < maxLines) lines[n++] = cur;
@@ -90,7 +86,7 @@ static bool splitLines(const String &text, int maxLines, String *lines, int &n) 
     int nl = text.indexOf('\n', from);
     String l = text.substring(from, nl < 0 ? text.length() : nl); l.trim();
     if (n == maxLines) return false;
-    if (textWidth(l) > maxW()) {                    // too wide: break this line at its spaces
+    if (textWidth(l) > MAXW) {                    // too wide: break this line at its spaces
       int k = 0;
       if (!wrapWords(l, maxLines - n, lines + n, k)) return false;
       n += k;
@@ -107,21 +103,18 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 }
 
 size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t *out, size_t cap, uint32_t *micros,
-            uint8_t fill, uint32_t fillRgb, int size) {
+            uint8_t fill, uint32_t fillRgb) {
   std::lock_guard<std::mutex> lk(mtx);
   const uint32_t t0 = micros ? (uint32_t)esp_timer_get_time() : 0;
-  s_lay = &LAYOUTS[size == SIZE_MK2 ? 1 : 0];
-  const int SIZE = s_lay->size, inset = s_lay->inset;
-  if (s_canvas && s_canvas->width() != SIZE) { delete s_canvas; s_canvas = nullptr; }   // the other deck was plugged in
   if (!s_canvas) s_canvas = new GFXcanvas16(SIZE, SIZE);
   if (!s_canvas || !s_canvas->getBuffer()) return 0;
 
   const uint16_t bg = rgb565(bgRgb);
   const uint16_t fg = rgb565(fgRgb);
-  if (s_corner > 0 && bgRgb != 0x000000) {        // rounded tile, a little in from the edge
+  if (s_corner > 0 && bgRgb != 0x000000) {        // rounded tile, 3 px in from the edge
     s_canvas->fillScreen(0x0000);
-    // The setting (0-20) was chosen on 72 px keys: scaled so it looks the same on both.
-    s_canvas->fillRoundRect(inset, inset, SIZE - 2 * inset, SIZE - 2 * inset, (s_corner * SIZE + SIZE_MK2 / 2) / SIZE_MK2, bg);
+    // The setting (0-20) was chosen on 72 px keys: scale it by 4/3 so it looks the same.
+    s_canvas->fillRoundRect(3, 3, SIZE - 6, SIZE - 6, (s_corner * 4 + 1) / 3, bg);
   } else s_canvas->fillScreen(bg);
   if (fill) {                                     // the lower part in fillRgb, inside the key's shape
     const uint16_t fc = rgb565(fillRgb), black = 0x0000;
@@ -142,12 +135,12 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
   String lines[3];
   int n = 0;
   const FontStep *step = nullptr;
-  for (const FontStep &fs : s_lay->steps) {
+  for (const FontStep &fs : STEPS) {
     s_canvas->setFont(fs.font);
     if (explicitLines ? splitLines(t, fs.maxLines, lines, n) : wrapWords(t, fs.maxLines, lines, n)) { step = &fs; break; }
   }
   if (!step) {                                    // nothing fits by words
-    step = &s_lay->steps[0];
+    step = &STEPS[0];
     s_canvas->setFont(step->font);
     wrapChars(t, step->maxLines, lines, n);
   }

@@ -24,9 +24,6 @@ const char DECK_CSS[] PROGMEM = R"rawliteral(
 .dkey:active{transform:scale(.93);}
 .dkey.active{background:#2ecc71; color:#000;}
 .dkey.other{color:#777; font-weight:normal;}
-.deck.k15{grid-template-columns:repeat(5, 1fr); gap:clamp(6px, 2.2vw, 14px); max-width:640px;}
-.deck.k15 .dkey{font-size:clamp(9px, 3.6cqw, 22px);}
-.deck.k15 .dkey.addrk{font-size:clamp(8px, 2.5cqw, 16px);}
 .dkey.light{flex-direction:column;}
 .dkey.fn{flex-direction:column; color:#ddd; font-weight:normal;}
 .dkey small{display:block; font-weight:bold; color:inherit; font-size:1.15em; margin-top:.2em;}

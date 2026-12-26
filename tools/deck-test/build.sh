@@ -8,7 +8,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
 VERSION="${1:-dev}"
 WORK="$ROOT/build/tmp-deck-test/deck-test"; mkdir -p "$WORK"
-cp "$HERE/deck-test.ino" "$HERE/testpics.h" "$ROOT/dmx-deck-xl/keys.h" "$ROOT/dmx-deck-xl/keys.cpp" "$WORK/"
+cp "$HERE/deck-test.ino" "$HERE/testpics.h" "$HERE/keys.h" "$HERE/keys.cpp" "$WORK/"
 for B in p4:prev3 p4-v3:postv3; do
   NAME="${B%%:*}"; OUT="$ROOT/build/tmp-deck-test/$NAME"
   # Marked as 4 MB of flash: starts whatever the board really has.

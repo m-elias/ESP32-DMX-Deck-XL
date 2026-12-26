@@ -11,7 +11,8 @@
 //   c  plain colours, no pictures  +  -  brightness (starts at 20 %: the USB-A
 //   i  what's connected                  socket's current limit isn't known)
 //
-// keys.cpp / keys.h are the firmware's own, copied in by build.sh.
+// keys.cpp / keys.h: the firmware's key drawing, with the MK.2's 72 px size added so the
+// board can be checked with either deck.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
