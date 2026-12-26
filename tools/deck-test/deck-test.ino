@@ -10,12 +10,14 @@
 //   p  PC-made pictures (XL)          as on the ESP32-S3
 //   c  plain colours, no pictures  +  -  brightness (starts at 20 %: the USB-A
 //   i  what's connected                  socket's current limit isn't known)
+//   w  version of the Wi-Fi chip's (ESP32-C6) firmware; only reads it
 //
 // keys.cpp / keys.h: the firmware's key drawing, with the MK.2's 72 px size added so the
 // board can be checked with either deck.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
+#include <esp32-hal-hosted.h>
 #include <esp_chip_info.h>
 #include <esp_flash.h>
 #include <freertos/queue.h>
@@ -202,6 +204,25 @@ static void info() {
   logf("%s connected at %s", s_model->name, di.speed == USB_SPEED_HIGH ? "HIGH speed (480 Mbit/s)" : "FULL speed (12 Mbit/s)");
 }
 
+// Starts the link to the ESP32-C6 and asks its firmware version. Nothing is written to it.
+// ESP-Hosted can restart the board when the C6 doesn't answer, so a note is kept until it has.
+static void wifiChip() {
+  uint32_t a = 0, b = 0, c = 0;
+  hostedGetHostVersion(&a, &b, &c);
+  logf("WI-FI CHIP: asking the ESP32-C6 (the board may restart if it doesn't answer)...");
+  Serial.flush();
+  prefs.putBool("c6ask", true);
+  const bool up = hostedInitWiFi();
+  uint32_t x = 0, y = 0, z = 0;
+  if (up) hostedGetSlaveVersion(&x, &y, &z);
+  prefs.remove("c6ask");
+  if (!up) logf("WI-FI CHIP: no link to the ESP32-C6");
+  else if (!x && !y && !z) logf("WI-FI CHIP: the link works, but it didn't give a version (old firmware?). This program expects %lu.%lu.%lu",
+                                (unsigned long)a, (unsigned long)b, (unsigned long)c);
+  else logf("WI-FI CHIP: ESP-Hosted %lu.%lu.%lu, this program expects %lu.%lu.%lu: %s", (unsigned long)x, (unsigned long)y, (unsigned long)z,
+            (unsigned long)a, (unsigned long)b, (unsigned long)c, x == a && y == b && z == c ? "same" : "DIFFERENT");
+}
+
 static void closeDeck() {
   s_ready = false;
   if (!s_dev) return;
@@ -263,8 +284,12 @@ void setup() {
   delay(500);
   prefs.begin("decktest", false);
   s_slow = prefs.getBool("slow", false);
-  Serial.printf("\r\n\r\nStream Deck test. Commands: n numbered keys, p PC-made pictures, c colours, s slow USB on/off, + - brightness, i info\r\n");
+  Serial.printf("\r\n\r\nStream Deck test. Commands: n numbered keys, p PC-made pictures, c colours, s slow USB on/off, + - brightness, i info, w Wi-Fi chip version\r\n");
   info();
+  if (prefs.getBool("c6ask", false)) {
+    prefs.remove("c6ask");
+    logf("WI-FI CHIP: the board restarted while asking the ESP32-C6, so it probably didn't answer");
+  }
   s_events = xQueueCreate(64, sizeof(int));
   s_outDone = xSemaphoreCreateBinary(); s_ctlDone = xSemaphoreCreateBinary();
   if (usb_host_transfer_alloc(IN_MAX, 0, &s_inX) != ESP_OK || usb_host_transfer_alloc(REPORT, 0, &s_outX) != ESP_OK ||
@@ -287,6 +312,7 @@ void loop() {
   while (Serial.available()) {
     const char c = Serial.read();
     if (c == 'i') info();
+    else if (c == 'w') wifiChip();
     else if (c == 's') {
       prefs.putBool("slow", !s_slow);
       logf("slow USB %s: restarting", s_slow ? "off" : "on"); delay(300); ESP.restart();
