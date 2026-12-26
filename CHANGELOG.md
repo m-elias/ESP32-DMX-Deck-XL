@@ -9,8 +9,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   not run on the board yet.
 - The Stream Deck XL needs the P4: on the ESP32-S3 (full-speed USB) its keys, brightness
   and plain colours work, but it shows no pictures.
-- Backups from the 15-key DMX Deck restore here, without its Wi-Fi, device name, fixed
-  addresses and passwords.
+- Backups from the 15-key DMX Deck restore here, with its Wi-Fi, device name and
+  passwords (if the backup has them), but not its fixed IP addresses. Both devices then
+  have the same name: rename one if both are on the network.
 - `tools/deck-test`: a small program to check a deck's key pictures on a P4 board.
 - Fix: house light names on two lines showed side by side on the Lights page.
 - Stream Deck XL support (USB IDs 0x006C and 0x008F, 32 keys). Two pages: presets

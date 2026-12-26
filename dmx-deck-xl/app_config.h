@@ -45,10 +45,10 @@
 // replays it). Same file layout as before the shared web UI, so older backups restore.
 #define WEBUI_BACKUP_WHAT "One file with the presets, channel names, house lights, deck and DMX settings."
 #define WEBUI_BACKUP_FORMAT "1"
-// Backups from the 15-key DMX Deck restore here too, without their Wi-Fi, device name,
-// fixed addresses and passwords: both devices would answer to the same name.
+// Backups from the 15-key DMX Deck restore here too, with their Wi-Fi, device name and
+// passwords. Only fixed IP addresses are left out: two devices on one address break both.
 #define WEBUI_RESTORE_PREP_JS R"js(
-    if(b.app==='DMX Deck'){ b.app='DMX Deck XL'; delete b.secrets; delete b.oper; delete b.ip; delete b.host; })js"
+    if(b.app==='DMX Deck'){ b.app='DMX Deck XL'; delete b.ip; })js"
 #define WEBUI_RESTORE_APP_JS R"js(
     if(!Array.isArray(b.presets)||!b.settings) throw 'That file isn\'t a backup from this kind of device.';
     let r;
