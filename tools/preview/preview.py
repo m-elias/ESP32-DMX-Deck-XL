@@ -42,7 +42,22 @@ LOCKED = os.environ.get("LOCKED") == "1"
 # The deck's key faces, as the device sends them: text, background, text colour,
 # role and its argument (preset, channel index or house key).
 ZONES = set(range(9, 17))
+def faces_mk2():
+    fn = lambda t, r, bg="#1f2a38", fg="#ffffff": [t, bg, fg, r, 0]
+    def preset(n):
+        on = n == 3
+        return [PRESET_NAMES[n - 1], "#2ecc71" if on else "#000000", "#000000" if on else "#ffffff", "s", n]
+    lights = [fn("Lights -\n(120%)", "m-"), fn("Lights +\n(120%)", "m+"), fn("Fade\nPreset", "fade")]
+    if PAGE:
+        return [preset(1)] + [preset(n) for n in range(11, 18)] + [fn("Keys -\n50%", "b-"), fn("Keys +\n50%", "b+")] + \
+               lights + [fn("dmx-deck-xl\n.local", "addr"), fn("< Back", "pg", "#2ecc71", "#000000")]
+    return [preset(n) for n in range(1, 11)] + lights + [fn("Lock", "lock"), fn("More >", "pg")]
+
+
+MK2 = os.environ.get("DECK") == "mk2"      # DECK=mk2: the 15-key layout
 def faces():
+    if MK2:
+        return faces_mk2()
     dim = "#4a4f57" if CONSOLE or LOCKED else "#ffffff"
     fn = lambda t, r, fg=None: [t, "#1f2a38", fg or "#ffffff", r, 0]
     def preset(n):
@@ -101,7 +116,7 @@ WS_STATE = {"on": not CONSOLE, "forced": False, "mode": MODE, "held": False, "hb
             "stage": LEVELS, "faces": faces(), "page": PAGE, "locked": LOCKED, "hs": HS,
             "deck": {"sup": True, "on": True, "st": "ready", "br": 60, "keys": 4, "presses": 12, "last": 2,
                      "keyMs": 41, "fullMs": 690, "jpg": 2150, "err": 0, "model": "Stream Deck MK.2",
-                     "pid": "0080", "serial": "A00SA0000000", "fw": "1.01.000", "msg": ""}}
+                     "pid": "0080", "speed": "high", "n": 15 if MK2 else 32, "serial": "A00SA0000000", "fw": "1.01.000", "msg": ""}}
 PAGES = {"network": "/network", "firmware": "/update", "users": "/users", "dmx": "/diagnostics",
          "settings": "/settings", "presets": "/", "login": "/login", "setup": "/setup"}
 FILES = {**{v: k + ".html" for k, v in PAGES.items()}, "/lights": "presets.html",

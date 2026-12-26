@@ -6,8 +6,10 @@ console. An Elgato Stream Deck XL (32 keys) gives one-touch presets plus
 direct control of every stage zone and house light, and a phone-friendly web
 page mirrors the deck and handles setup.
 
-> **Work in progress:** the XL firmware is written but hasn't run on a real
-> Stream Deck XL yet (see [Development stages](#development-stages)).
+> **Work in progress:** the Stream Deck XL shows no key pictures on the ESP32-S3, whose
+> USB is too slow for it. An ESP32-P4 port (high-speed USB) compiles but hasn't run on
+> the board yet. A Stream Deck MK.2 (15 keys) also works with this firmware's code, with
+> its own layout (see [Development stages](#development-stages)).
 
 When the console is switched on, the box detects its DMX at once and steps
 aside (listen-only). When the console goes quiet, the box takes over again,
@@ -24,9 +26,10 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 | Part | Notes |
 |---|---|
-| [Adafruit ESP32-S3 Feather, 4 MB flash / 2 MB PSRAM (#5477)](https://www.adafruit.com/product/5477) | The board to use: its USB-C port hosts the Stream Deck |
+| [Adafruit ESP32-S3 Feather, 4 MB flash / 2 MB PSRAM (#5477)](https://www.adafruit.com/product/5477) | Hosts a Stream Deck MK.2 on its USB-C port. Not the XL: no key pictures |
+| Waveshare ESP32-P4-WIFI6-POE-ETH | For the Stream Deck XL (or MK.2), in its USB-A socket. Needs an isolated 3.3 V RS-485 module with a DE/RE pin instead of the shield: RX GPIO20, TX GPIO21, DE + /RE GPIO22 with a 10K pull-down. Not tested yet |
 | [SparkFun ESP32 Thing Plus DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html) | Isolated half-duplex RS-485, XLR-3 in/out (wired in parallel). Feather-compatible pinout |
-| Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px), into the Feather's USB-C port. Support in progress |
+| Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px), needs the ESP32-P4 board. Support in progress |
 | 5 V supply, **2 A or more** (3 A recommended) | Into the shield's 5 V screw terminal; powers the board and the deck. 1.2 A is not enough |
 
 Any ESP32-S3 board with USB host capability will likely work, with pin

@@ -3,6 +3,18 @@
 Updates over Wi-Fi keep all settings unless a version says otherwise.
 
 ## Unreleased
+- ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-v3`, by chip
+  revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
+  DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Compiles;
+  not run on the board yet.
+- The Stream Deck XL needs the P4: on the ESP32-S3 (full-speed USB) its keys, brightness
+  and plain colours work, but it shows no pictures.
+- The Stream Deck MK.2 works too, with the 15-key DMX Deck's two pages. The deck plugged
+  in picks the layout, on the keys and on the Lights page.
+- Backups from the 15-key DMX Deck restore here, without its Wi-Fi, device name, fixed
+  addresses and passwords.
+- `tools/deck-test`: a small program to check a deck's key pictures on a P4 board.
+- Fix: house light names on two lines showed side by side on the Lights page.
 - Stream Deck XL support (USB IDs 0x006C and 0x008F, 32 keys). Two pages: presets
   (Off + 7 scenes, 8 zones, house lights) and each light on its own key (16 DMX
   channels, house lights). Row 4, page 1: Lights −/+, Fade, Zones off, House off,

@@ -1,2 +1,4 @@
 esp32
 feather-s3
+p4
+p4-v3

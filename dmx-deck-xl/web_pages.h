@@ -84,12 +84,12 @@ const char DMX_PAGE[] PROGMEM = PAGE_HEAD("Diagnostics - " APP_NAME) R"rawlitera
       <div class="status-item"><span>Keys held</span><span id="dkKeys">—</span></div>
       <div class="status-item"><span>Presses · last key</span><span id="dkPress">—</span></div>
       <div class="status-item"><span>One key image</span><span id="dkKey">—</span></div>
-      <div class="status-item"><span>All 32 keys</span><span id="dkFull">—</span></div>
+      <div class="status-item"><span>All keys</span><span id="dkFull">—</span></div>
       <div class="status-item"><span>USB errors</span><span id="dkErr">—</span></div>
     </div>
     <p class="hint" id="dkMsg"></p>
     <pre id="dkLog" style="font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;background:#1b222c;border-radius:8px;padding:8px 10px;margin:10px 0;color:#b8c2cc"></pre>
-    <p class="hint">Keys are numbered 1-32, left to right from the top row (8 to a row). The deck plugs into this board's USB-C port, powered from the shield's 5 V terminal.</p>
+    <p class="hint">Keys are numbered from 1, left to right from the top row. )rawliteral" DECK_PORT_TEXT R"rawliteral(</p>
   </div>
   </div>
 </div>
@@ -117,7 +117,7 @@ function showDeck(d){
   const ST={starting:'<span class="badge warn">starting</span>',waiting:'<span class="badge warn">not connected</span>',
     ready:'<span class="badge ok">connected</span>',other:'<span class="badge warn">other device</span>',error:'<span class="badge warn">error</span>'};
   $('dkState').innerHTML=ST[d.st]||d.st;
-  $('dkModel').textContent=d.on?d.model+' ('+d.pid+')':'—';
+  $('dkModel').textContent=d.on?d.model+' ('+d.pid+'), '+(d.speed||'?')+'-speed USB':'—';
   $('dkSerial').textContent=d.on?(d.serial||'?')+' · '+(d.fw||'?'):'—';
   $('dkBr').textContent=d.br+'%';
   const held=[]; for(let k=0;k<32;k++) if(Math.floor(d.keys/2**k)%2) held.push(k+1);
@@ -702,9 +702,10 @@ function canEdit(){ return data.presets.some(s=>s.edit||s.hedit)&&!lockedOut(); 
 const offOnly=()=>ed&&ed.n==1;   // Off: only its house lights can be edited
 
 // ---- the deck ----
-// 8 x 4 keys on two pages, as the deck: each key's role comes with its face
+// The keys of the deck plugged in (8 x 4 for the XL, 5 x 3 for the MK.2), on two pages: each key's role comes with its face
 // (data.faces[i] = [text, bg, fg, role, arg]): s preset, c light, h house light,
-// m- m+ fade b- b+ lock st pg command keys, '' blank.
+// m- m+ fade b- b+ lock st pg command keys, addr the MK.2's address key, '' blank.
+const isXL=()=>!data.faces||data.faces.length!=15;   // zones are an XL layout thing
 const OTHER={'m-':'Lights −','m+':'Lights +','b-':'Deck −','b+':'Deck +','fade':'Fade','lock':'Lock','st':'Status','pg':'Lights ▸',
              'zo':'Zones off','ho':'House off','rv':'Revert','un':'Undo save'};
 // Every key shows exactly what the deck shows: the device sends each key's
@@ -712,7 +713,7 @@ const OTHER={'m-':'Lights −','m+':'Lights +','b-':'Deck −','b+':'Deck +','fa
 function face(i,k){
   const f=data.faces&&data.faces[i];
   if(!f) return {html:esc(OTHER[k]||''),style:''};
-  const lines=f[0].replace(/ -(\n|$)/,' −$1').replace(/ \+(\n|$)/,' +$1').replace(/^Lights >$/,'Lights ▸').replace(/^< Presets$/,'◂ Presets').split('\n');
+  const lines=f[0].replace(/ -(\n|$)/,' −$1').replace(/ \+(\n|$)/,' +$1').replace(/^Lights >$/,'Lights ▸').replace(/^< Presets$/,'◂ Presets').replace(/^More >$/,'More ▸').replace(/^< Back$/,'◂ Back').split('\n');
   return {html:esc(lines[0])+(lines.length>1?'<small>'+lines.slice(1).map(esc).join(' ')+'</small>':''),
           style:`background:${f[1]};color:${f[2]};border-color:${f[1]=='#000000'?'#2a2f36':f[1]}`};
 }
@@ -749,7 +750,7 @@ function render(){
   $('outOnHint').style.display=data.role=='admin'?'none':'';
   // In Edit mode (or while picking where to save) the preset keys choose a preset instead of recalling it.
   const choosing=mode=='edit'||picking;
-  $('list').className='deck'+(choosing?' editing':'')+(con&&!choosing?' console':'');
+  $('list').className='deck'+(isXL()?'':' k15')+(choosing?' editing':'')+(con&&!choosing?' console':'');
   $('deckCard').classList.toggle('edit-mode',choosing);
   setKeys((data.faces||[]).map((f,i)=>{
     const k=f[3], arg=f[4], fc=face(i,k);
@@ -759,12 +760,15 @@ function render(){
       const s=data.presets[arg-1];
       const ok=picking?s.edit:(s.edit||s.hedit);
       const cls=['dkey',choosing?(ok?'can':'no'):'',mode=='edit'&&ed&&ed.n==s.n?'cur':''].join(' ');
-      const title=choosing?(ok?(picking?'Save here':s.edit?'Edit':'House lights only'):s.n==1?'Fixed':'Admin only'):s.zone?'Add or take out':'Play';
+      const title=choosing?(ok?(picking?'Save here':s.edit?'Edit':'House lights only'):s.n==1?'Fixed':'Admin only'):s.zone&&isXL()?'Add or take out':'Play';
       return `<button class="${cls}" style="${choosing?'':fc.style}" onclick="keyTap(${s.n})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
     }
     if(k=='c') return `<button class="dkey light" style="${fc.style}" onclick="fnKey('k=${arg}')" title="On or off">${fc.html}</button>`;
     if(k=='h') return f[0]?`<button class="dkey light" style="${fc.style}" onclick="houseKey(${arg})" title="On or off">${fc.html}</button>`
                           :`<button class="dkey other" disabled></button>`;
+    if(k=='addr'){   // the device's address (name.local, or the hotspot), as plain lines
+      return `<button class="dkey other addrk" style="${fc.style}" disabled title="This device's address">${f[0].split('\n').map(x=>'<span>'+esc(x)+'</span>').join('')}</button>`;
+    }
     if(k=='pg') return `<button class="dkey fn page" style="${fc.style}" onclick="pageKey()" title="Other deck page">${fc.html}</button>`;
     if(k=='m-'||k=='m+') return `<button class="dkey fn" style="${fc.style}" onclick="fnKey('m=${k=='m+'?1:-1}')">${fc.html}</button>`;
     if(k=='b-'||k=='b+'){
@@ -798,7 +802,7 @@ function keyTap(n){
   if(picking){ if(s.edit) saveInto(n); return; }
   if(mode=='edit'){ if(s.edit||s.hedit) choose(n); return; }
   if(data.mode=='console'||lockedOut()) return;
-  if(s.zone){ if(ws&&ws.readyState===1) ws.send('c='+n); return; }   // a zone: add it to what's playing, or take it out
+  if(s.zone&&isXL()){ if(ws&&ws.readyState===1) ws.send('c='+n); return; }   // a zone: add it to what's playing, or take it out
   recall(n);
 }
 async function outputOn(){ const r=await post('/api/dmx/output',{on:'1'}); if(r.ok){ data.forced=false; render(); } }
@@ -854,7 +858,7 @@ function renderTools(){
   if(ed) $('edWhat').innerHTML='Editing <b>'+esc(data.presets[ed.n-1].name)+'</b>'+'<small>Tap another preset on the deck, or pick one here.</small>';
   // Every preset, also those the deck doesn't show (more than 7 scenes or 8 zones).
   const opts='<option value="">Edit another…</option>'+data.presets.filter(x=>x.edit||x.hedit)
-    .map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}${x.zone?' (zone)':''}</option>`).join('');
+    .map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}${x.zone&&isXL()?' (zone)':''}</option>`).join('');
   if($('edPick').innerHTML!==opts) $('edPick').innerHTML=opts;
 }
 function pickEdit(){ const n=+$('edPick').value; $('edPick').value=''; if(n) choose(n); }
@@ -925,7 +929,7 @@ function choose(n,quiet){
   $('fadeHint').textContent='Blank = default ('+data.settings.fade.toFixed(1)+' s).';
   $('fadeT').placeholder=data.settings.fade.toFixed(1);
   $('opRow').style.display=data.role=='admin'?'':'none'; $('opEdit').checked=s.op;
-  $('zoneRow').style.display=data.role=='admin'&&n>1?'':'none'; $('zoneEdit').checked=!!s.zone;
+  $('zoneRow').style.display=data.role=='admin'&&n>1&&isXL()?'':'none'; $('zoneEdit').checked=!!s.zone;
   $('copyFrom').innerHTML='<option value="">'+((data.hdev||[]).length?'Copy levels and house lights from…':'Copy levels from…')+'</option>'+
     data.presets.filter(x=>x.n!=n).map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}</option>`).join('');
   pending={};

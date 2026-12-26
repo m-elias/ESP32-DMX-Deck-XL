@@ -24,6 +24,10 @@ const char DECK_CSS[] PROGMEM = R"rawliteral(
 .dkey:active{transform:scale(.93);}
 .dkey.active{background:#2ecc71; color:#000;}
 .dkey.other{color:#777; font-weight:normal;}
+.deck.k15{grid-template-columns:repeat(5, 1fr); gap:clamp(6px, 2.2vw, 14px); max-width:640px;}
+.deck.k15 .dkey{font-size:clamp(9px, 3.6cqw, 22px);}
+.deck.k15 .dkey.addrk{font-size:clamp(8px, 2.5cqw, 16px);}
+.dkey.light{flex-direction:column;}
 .dkey.fn{flex-direction:column; color:#ddd; font-weight:normal;}
 .dkey small{display:block; font-weight:bold; color:inherit; font-size:1.15em; margin-top:.2em;}
 .deck.editing .dkey.fn{opacity:.35;}
@@ -75,7 +79,7 @@ a.dkey.other{color:#bbb;}
 .container.wide{max-width:1240px;}
 .preset-cols > #editor{flex:1 1 360px;}
 .status.pick-box{display:block; background:#b9770e; color:#fff;}
-#deckCard{max-width:640px; margin:0 auto 15px;}
+#deckCard{max-width:900px; margin:0 auto 15px;}
 .toolbar{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px 16px; padding:14px;}
 .toolbar .modeseg{flex:0 1 360px; margin:0;}
 .toolbar .tb-row{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px;}
