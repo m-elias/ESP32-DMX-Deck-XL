@@ -3,7 +3,7 @@
 Updates over Wi-Fi keep all settings unless a version says otherwise.
 
 ## Unreleased
-- ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-v3`, by chip
+- ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-old`, by chip
   revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
   DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Compiles;
   not run on the board yet.
