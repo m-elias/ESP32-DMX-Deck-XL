@@ -18,15 +18,17 @@ VERSION="${2:-$(git -C "$(dirname "$0")/.." describe --tags --always --dirty 2>/
 case "$BOARD" in
   esp32)      FQBN="esp32:esp32:esp32:PartitionScheme=min_spiffs" ;;  # any ESP32 with 4 MB+ flash (e.g. SparkFun Thing Plus), no deck; two 1.9 MB app slots for OTA
   feather-s3) FQBN="esp32:esp32:adafruit_feather_esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,PartitionScheme=min_spiffs" ;;  # 4 MB: two 1.9 MB app slots for OTA (board default has no OTA). hwcdc: the OTG controller stays free for the deck (USB host)
-  # Waveshare ESP32-P4-WIFI6-POE-ETH. Two 3 MB app slots, laid out for 16 MB of flash (see FLASH below).
-  p4-old)     FQBN="esp32:esp32:waveshare_p4_poe_eth:ChipVariant=prev3,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc" ;;
-  p4)         FQBN="esp32:esp32:waveshare_p4_poe_eth:ChipVariant=postv3,PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc" ;;
+  # Waveshare ESP32-P4-WIFI6-POE-ETH. Laid out for 16 MB of flash (see FLASH below).
+  p4-old)     FQBN="esp32:esp32:waveshare_p4_poe_eth:ChipVariant=prev3,USBMode=hwcdc" ;;
+  p4)         FQBN="esp32:esp32:waveshare_p4_poe_eth:ChipVariant=postv3,USBMode=hwcdc" ;;
   *) echo "unknown board '$BOARD'" >&2; exit 1 ;;
 esac
 
 # The board profile says 32 MB. An image marked 32 MB doesn't start on a 16 MB board, the other way
 # round it does, so it's marked 16 MB.
-FLASH=(); case "$BOARD" in p4*) FLASH=(--build-property "build.flash_size=16MB") ;; esac
+# Layout default_16MB (not in the board's menu): two 6.25 MB app slots and 3.4 MB for uploaded files.
+FLASH=(); case "$BOARD" in p4*) FLASH=(--build-property "build.flash_size=16MB" \
+  --build-property "build.partitions=default_16MB" --build-property "upload.maximum_size=6553600") ;; esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SKETCH_DIR="$ROOT/dmx-deck-xl"
@@ -58,4 +60,13 @@ arduino-cli compile \
 
 cp "$TMP/dmx-deck-xl.ino.bin"        "$ROOT/build/$NAME-$BOARD-$VERSION-ota.bin"
 cp "$TMP/dmx-deck-xl.ino.merged.bin" "$ROOT/build/$NAME-$BOARD-$VERSION-usb.bin"
+# P4: without the blank end of the 16 MB image, which took minutes to write. Settings are still reset;
+# "Erase all" in the flash tool clears uploaded files too.
+case "$BOARD" in p4*) python3 - "$ROOT/build/$NAME-$BOARD-$VERSION-usb.bin" <<'PY'
+import sys
+d = open(sys.argv[1], "rb").read()
+n = (len(d.rstrip(b"\xff")) + 4095) // 4096 * 4096
+open(sys.argv[1], "wb").write(d[:n])
+PY
+;; esac
 echo "Built: build/$NAME-$BOARD-$VERSION-ota.bin (+ -usb.bin)"

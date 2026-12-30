@@ -5,8 +5,10 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 ## Unreleased
 - ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-old`, by chip
   revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
-  DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Compiles;
-  not run on the board yet.
+  DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Runs on
+  the board (chip v3.2): the XL draws all 32 keys in 0.17 s. DMX output and Wi-Fi not tested yet.
+- Power-up brings back the Lights −/+ brightness (it always came back at 100 %). With the grand
+  master on, it's also remembered across presets and on Off.
 - The Stream Deck XL needs the P4: on the ESP32-S3 (full-speed USB) its keys, brightness
   and plain colours work, but it shows no pictures.
 - Backups from the 15-key DMX Deck restore here, with its Wi-Fi and passwords (if the
