@@ -69,10 +69,14 @@ static void clientCb(const usb_host_client_event_msg_t *m, void *) {
   if (m->event == USB_HOST_CLIENT_EVENT_NEW_DEV) post(m->new_dev.address);
   else if (m->event == USB_HOST_CLIENT_EVENT_DEV_GONE) { s_ready = false; post(0); }
 }
+// Arduino's USB library is built with the enumeration filter on: without a filter function it
+// silently drops every device while identifying it (test program v2 and v3 did that).
+static bool acceptAll(const usb_device_desc_t *, uint8_t *config) { *config = 1; return true; }
 static void libTask(void *) {
   usb_host_config_t cfg = {};
-  // Set A (default): USB on core 1 with room for a full 1024-byte picture packet.
-  // Set B: what test program v2 and the firmware used; it found nothing on a v3.2 chip.
+  cfg.enum_filter_cb = acceptAll;
+  // Set B (default): the firmware's own settings, so this tries them out.
+  // Set A: a larger picture buffer, and USB on core 1 at a higher priority.
   cfg.intr_flags = s_setB ? ESP_INTR_FLAG_LEVEL1 : ESP_INTR_FLAG_LOWMED;
   cfg.fifo_settings_custom.nptx_fifo_lines = 64;
   cfg.fifo_settings_custom.ptx_fifo_lines  = s_setB ? 320 : 540;
@@ -247,7 +251,7 @@ static void info() {
   uint32_t flash = 0; esp_flash_get_physical_size(NULL, &flash);
   logf("chip revision v%d.%d, flash %lu MB, extra memory %lu MB, version %s", ci.revision / 100, ci.revision % 100,
        (unsigned long)(flash >> 20), (unsigned long)(ESP.getPsramSize() >> 20), FW_VERSION);
-  logf("USB setting: %s, start-up set %s, brightness %d %%", s_slow ? "SLOW (full speed only)" : "normal", s_setB ? "B (as in v2)" : "A", s_bright);
+  logf("USB setting: %s, start-up set %s, brightness %d %%", s_slow ? "SLOW (full speed only)" : "normal", s_setB ? "B (the firmware's)" : "A", s_bright);
   if (!s_ready) { logf("no deck connected"); return; }
   usb_device_info_t di = {}; usb_host_device_info(s_dev, &di);
   logf("%s connected at %s", s_model->name, di.speed == USB_SPEED_HIGH ? "HIGH speed (480 Mbit/s)" : "FULL speed (12 Mbit/s)");
@@ -335,7 +339,7 @@ void setup() {
   delay(500);
   prefs.begin("decktest", false);
   s_slow = prefs.getBool("slow", false);
-  s_setB = prefs.getBool("setb", false);
+  s_setB = prefs.getBool("setb", true);
   Serial.printf("\r\n\r\nStream Deck test. Commands: n numbered keys, p PC-made pictures, c colours, s slow USB on/off, + - brightness, i info, u USB port state, r port power off/on, b USB start-up set A/B, w Wi-Fi chip version\r\n");
   info();
   if (prefs.getBool("c6ask", false)) {
@@ -371,7 +375,7 @@ void loop() {
     else if (c == 'r') portPower();
     else if (c == 'b') {
       prefs.putBool("setb", !s_setB);
-      logf("USB start-up set %s: restarting", s_setB ? "A" : "B (as in v2)"); delay(300); ESP.restart();
+      logf("USB start-up set %s: restarting", s_setB ? "A" : "B (the firmware's)"); delay(300); ESP.restart();
     }
     else if (c == 's') {
       prefs.putBool("slow", !s_slow);
