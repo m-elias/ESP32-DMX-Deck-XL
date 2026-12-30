@@ -30,6 +30,7 @@ static int         s_lastPreset = 1;           // last preset recalled before th
 static uint32_t    s_lastCombo = 0;            // ... and what was combined with it
 static int         s_powerOn = 1;             // 0 Off, 1 last preset + master
 static int         s_savedPreset = 1, s_savedMaster = 100;   // as stored, to skip needless writes
+static bool        s_restoring = false;     // power-up: what's stored stays as it is
 static uint32_t    s_savedCombo = 0;          // 0 = one preset, else the presets combined
 static volatile uint32_t s_masterChangedAt = 0;
 static volatile bool s_manual = false;
@@ -213,9 +214,16 @@ void begin() {
 
   // Power-up: fade back in to where we were (a power blip mid-service then
   // looks deliberate). If the console is sending, it takes over as usual.
-  if (s_powerOn == 1 && s_savedPreset > 1) {
-    s_lastPreset = s_savedPreset;
-    recallMask(s_savedCombo ? s_savedCombo : pbit(s_savedPreset), s_savedPreset);
+  // The master comes back after the recall, which resets it. With a grand master
+  // it also comes back on Off: the next preset plays at that brightness.
+  // House lights aren't touched here: they keep their own state.
+  if (s_powerOn == 1 && (s_savedPreset > 1 || s_grand)) {
+    if (s_savedPreset > 1) {
+      s_lastPreset = s_savedPreset;
+      s_restoring = true;
+      recallMask(s_savedCombo ? s_savedCombo : pbit(s_savedPreset), s_savedPreset);
+      s_restoring = false;
+    }
     if (s_savedMaster != 100) {
       portENTER_CRITICAL(&fmux); s_master = s_savedMaster; m_now = s_savedMaster; m_ramping = false; portEXIT_CRITICAL(&fmux);
     }
@@ -227,10 +235,12 @@ int powerOnMode() { return s_powerOn; }
 
 // Remember where we are for the next power-up. A preset number is a few
 // bytes, and NVS spreads its writes, so a write per recall is harmless.
+// The master goes with it: 100 % after a recall or save, or where a grand master stands.
 static void rememberPreset(int n, uint32_t combo) {
+  if (s_restoring) return;
   if (n != s_savedPreset) { s_savedPreset = n; prefs.putInt("last", n); }
   if (combo != s_savedCombo) { s_savedCombo = combo; prefs.putUInt("lastc", combo); }
-  if (s_savedMaster != 100) { s_savedMaster = 100; prefs.putInt("lastm", 100); }   // recall resets master
+  if (s_master != s_savedMaster) { s_savedMaster = s_master; prefs.putInt("lastm", s_master); }
 }
 
 void loop() {
