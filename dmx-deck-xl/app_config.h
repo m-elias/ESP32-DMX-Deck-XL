@@ -41,6 +41,56 @@
 #define WEBUI_APPROVAL_WAITING "Waiting for a press on the deck\u2026"
 #define WEBUI_USER_PASSWORD 0                          // operators don't change the shared password
 
+// ESP32-P4 boards: the separate Wi-Fi chip's firmware (wifichip.cpp).
+#if CONFIG_IDF_TARGET_ESP32P4
+#define WEBUI_UPDATE_CARDS R"html(  <div class="card" id="c6Card">
+    <h2 style="color:#2c3e50;border-color:#ecf0f1">Wi-Fi chip</h2>
+    <div class="status-item"><span>Its firmware</span><span id="c6Have">…</span></div>
+    <div class="status-item"><span>Needed</span><span id="c6Want">…</span></div>
+    <div class="progress" id="c6Prog" style="display:none"><div class="bar" id="c6Bar"></div></div>
+    <p class="hint" id="c6Text">Wi-Fi runs on its own chip, with its own firmware.</p>
+    <button class="touch-button" id="c6Btn" style="display:none" onclick="c6Update()">Update the Wi-Fi chip</button>
+  </div>
+<script>
+let c6Down=0, c6Asked=false;
+function c6Draw(c){
+  const old=c.checked&&c.link&&c.have!=c.want, busy=c.state!='idle';
+  $('c6Want').textContent=c.want;
+  $('c6Have').innerHTML=!c.checked?'checking…':!c.link?'<span class="badge warn">no answer</span>':
+    old?'<span class="badge warn">'+(c.have||'too old to say')+'</span>':'<span class="badge ok">'+c.have+'</span>';
+  $('c6Btn').style.display=old&&c.known&&!busy?'':'none';
+  $('c6Prog').style.display=c.state=='downloading'||c.state=='writing'?'':'none';
+  $('c6Bar').style.width=c.pct+'%';
+  $('c6Text').textContent=c.state=='downloading'?'Downloading… '+c.pct+' %':
+    c.state=='writing'?'Writing to the chip… '+c.pct+' %. Keep the power on.':
+    c.state=='restarting'?'Written. Restarting…':
+    c.err?c.err:
+    !c.checked?'Wi-Fi runs on its own chip, with its own firmware.':
+    !c.link?'The Wi-Fi chip doesn\'t answer. Turn the power off and on, then look again.':
+    old?'Wi-Fi may be slow or not work until this is updated. The device downloads the file over the network cable, checks it, writes it to the chip and restarts.':
+    'Up to date.';
+}
+async function c6Tick(){
+  let c=null;
+  try{ const r=await fetch('/api/wifichip',{cache:'no-store'}); if(r.ok) c=await r.json(); }catch(e){}
+  if(!c){ c6Down++; if(c6Down<90) setTimeout(c6Tick,1500); return; }
+  if(c6Down&&c.state=='idle') c6Asked=false;
+  c6Down=0; c6Draw(c);
+  if(!c.checked&&c.state=='idle'&&!c6Asked){ c6Asked=true; try{ await fetch('/api/wifichip/check',{method:'POST'}); }catch(e){} setTimeout(c6Tick,800); return; }
+  if(c.state!='idle'||!c.checked) setTimeout(c6Tick,1000);
+}
+async function c6Update(){
+  if(!confirm('Update the Wi-Fi chip?\n\nKeep the power on until it has restarted. The lights go off for a moment during the restart.')) return;
+  $('c6Btn').style.display='none';
+  let r=null; try{ r=await fetch('/api/wifichip/update',{method:'POST'}); }catch(e){}
+  if(!r||!r.ok){ $('c6Text').textContent=r?await r.text():'The device didn\'t answer.'; $('c6Btn').style.display=''; return; }
+  c6Tick();
+}
+window.addEventListener('load',c6Tick);
+</script>
+)html"
+#endif
+
 // Backup & restore: the Deck's part (web.cpp appBackup writes it, this script
 // replays it). Same file layout as before the shared web UI, so older backups restore.
 #define WEBUI_BACKUP_WHAT "One file with the presets, channel names, house lights, deck and DMX settings."

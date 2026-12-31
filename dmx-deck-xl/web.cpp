@@ -15,6 +15,7 @@
 #include "presets.h"
 #include "deck.h"
 #include "house.h"
+#include "wifichip.h"
 #include "icons.h"
 #include "memwatch.h"
 // Gzipped pages (scripts/build.sh makes pages_gz.h from this build's pages).
@@ -349,6 +350,9 @@ static void addPresetRoutes() {
 // ---- Users page: the operator password ---------------------------------------------
 
 static void addUserRoutes() {
+  server.on("/api/wifichip/check", HTTP_POST, [](AsyncWebServerRequest *r) { webui::sendResult(r, wifichip::check()); });
+  server.on("/api/wifichip/update", HTTP_POST, [](AsyncWebServerRequest *r) { webui::sendResult(r, wifichip::update()); });
+  server.on("/api/wifichip", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, wifichip::json()); });
   server.on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, USERS_PAGE); });
   // pw: a new password ("" removes it); hash: from a backup.
   server.on("/api/users/operator", HTTP_POST, [](AsyncWebServerRequest *r) {
