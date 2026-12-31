@@ -103,7 +103,7 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 }
 
 size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t *out, size_t cap, uint32_t *micros,
-            uint8_t fill, uint32_t fillRgb) {
+            uint8_t fill, uint32_t fillRgb, bool pin) {
   std::lock_guard<std::mutex> lk(mtx);
   const uint32_t t0 = micros ? (uint32_t)esp_timer_get_time() : 0;
   if (!s_canvas) s_canvas = new GFXcanvas16(SIZE, SIZE);
@@ -126,6 +126,12 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
         uint16_t &p = px[y * SIZE + x];
         if (!tile || p != black) p = fc;          // keep a rounded tile's corners dark
       }
+  }
+  const uint16_t frame = rgb565(0x4DB2FF);
+  if (pin) {                                      // behind the text, which can reach the edge
+    const int r = s_corner > 0 ? (s_corner * 4 + 1) / 3 : 0;
+    s_canvas->fillRoundRect(3, 3, SIZE - 6, SIZE - 6, r, frame);
+    s_canvas->fillRoundRect(7, 7, SIZE - 14, SIZE - 14, max(0, r - 4), bg);
   }
   s_canvas->setTextColor(fg);
   s_canvas->setTextWrap(false);
@@ -151,6 +157,11 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
     s_canvas->getTextBounds(lines[i].c_str(), 0, 0, &x1, &y1, &w, &h);
     s_canvas->setCursor((SIZE - (int)w) / 2 - x1, y);
     s_canvas->print(lines[i]);
+  }
+
+  if (pin) {                                      // in the corner, clear of three lines of text
+    s_canvas->fillCircle(86, 10, 7, rgb565(0x0B1420));
+    s_canvas->fillRect(84, 4, 5, 6, frame); s_canvas->fillRect(82, 10, 9, 2, frame); s_canvas->fillRect(86, 12, 1, 4, frame);
   }
 
   if (flip) {                                     // rotate 180°: reverse the pixel order

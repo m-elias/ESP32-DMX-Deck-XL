@@ -27,8 +27,9 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 void   setCorner(int radiusPx);
 int    corner();
 
+// pin: a blue frame and a pin in the top right corner (a pinned house light).
 // fill: 0-255 of the key's height filled from the bottom with fillRgb (a hold's progress).
 size_t draw(const char *text, uint32_t bg, uint32_t fg, bool flip,
-            uint8_t *out, size_t cap, uint32_t *micros = nullptr, uint8_t fill = 0, uint32_t fillRgb = 0);
+            uint8_t *out, size_t cap, uint32_t *micros = nullptr, uint8_t fill = 0, uint32_t fillRgb = 0, bool pin = false);
 
 }  // namespace keys

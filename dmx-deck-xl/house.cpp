@@ -53,6 +53,10 @@ static int     s_master = 100;
 // be the last step of a fade down, next to nothing.
 static uint8_t s_keep[LIGHTS];
 static uint8_t atFull(int level) { return (uint8_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1, 255); }
+// Pinned (deck: hold the light's key 2 s): recalling a preset, Off included, leaves it as it
+// is. Its own key, "House off", Lights -/+ and the page still work it, and saving takes it in
+// like any other. Not stored: a restart clears the pins.
+static bool    s_pin[LIGHTS];
 constexpr int KEY_ON_MIN = 26;       // the deck key turns a dimmer on at 10 % or more, so it's seen to work
 
 static void logf(const char *fmt, ...) {
@@ -154,7 +158,7 @@ static void commanded(int s, bool on, uint8_t level) {
 }
 // After a light reports its state (mtx held).
 static void checkHand(int s) {
-  if (!s_ctrl[s] || !s_cmdKnown[s] || s_fade[s].active || s_want[s].pending) return;
+  if ((!s_ctrl[s] && !s_scaled[s]) || !s_cmdKnown[s] || s_fade[s].active || s_want[s].pending) return;
   if (millis() - s_cmdAt[s] < SETTLE_MS) return;
   const Live &l = s_live[s];
   const bool dim = s_dev[s].type == Dimmer;
@@ -163,6 +167,7 @@ static void checkHand(int s) {
   if (dim && l.on) s_keep[s] = atFull(l.level);
   if (dim && s_scaled[s])                       // Lights -/+ and saving start from it
     s_base[s] = l.on ? (s_master > 0 ? l.level * 100.0f / s_master : l.level) : 0;
+  if (!s_ctrl[s]) return;                       // not the preset's: nothing was changed in it
   logf("%s changed at the light (%s)", s_dev[s].name, l.on ? (dim ? (String(lroundf(l.level / 2.55f)) + " %").c_str() : "on") : "off");
   presets::markManual();
 }
@@ -514,7 +519,7 @@ DeckKey deckKey(int i) {
   }
   for (int j = 0; j < n; j++) {
     const Live &l = s_live[sl[j]];
-    k.online |= l.online;
+    k.online |= l.online; k.pinned |= s_pin[sl[j]];
     if (l.on) { k.on = true; if (k.dimmers) k.level = max(k.level, l.level); }
   }
   return k;
@@ -537,6 +542,30 @@ void deckTap(int i) {
     want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
+}
+
+// The key held: pin its light(s), or let them go again.
+void deckPin(int i) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  if (!n) return;
+  bool any = false;
+  for (int j = 0; j < n; j++) any |= s_pin[sl[j]];
+  for (int j = 0; j < n; j++) { s_pin[sl[j]] = !any; if (!any) s_ctrl[sl[j]] = false; }
+  logf("deck: %s %s", s_dev[sl[0]].name, any ? "unpinned: presets set it again" : "pinned: presets leave it alone");
+}
+
+// A light that isn't pinned is on (or going on): Off's key isn't green then. Just after a
+// command the light's own report is still the old one, so the command counts.
+bool unpinnedOn() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return false;
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type || s_pin[s] || !s_live[s].online) continue;
+    if (s_cmdKnown[s] && millis() - s_cmdAt[s] < SETTLE_MS ? s_cmdOn[s] : s_live[s].on) return true;
+  }
+  return false;
 }
 
 bool anyOn() {
@@ -644,7 +673,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
-    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_keep[s] = 0; s_kip[s] = "";
+    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_keep[s] = 0; s_pin[s] = false; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
@@ -725,9 +754,18 @@ static Look merged(uint32_t mask) {
   }
   return m;
 }
+static void scaleNow(int s) {
+  if (s_scaled[s] && s_dev[s].type == Dimmer) want(s, true, (int)min(255L, lroundf(s_base[s] * s_master / 100.0f)), 0);
+}
 static void applyLocked(const Look &l, uint16_t fadeDs) {
+  const int was = s_master;
   s_master = 100;
   for (int s = 0; s < LIGHTS; s++) {
+    if (s_pin[s]) {                              // stays at its level, also if the master went back to 100 %
+      s_ctrl[s] = false;
+      if (s_scaled[s] && !presets::grandMaster()) s_base[s] *= was / 100.0f;
+      continue;
+    }
     s_scaled[s] = false;
     s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (!s_dev[s].type || l.mode[s] == Leave) continue;
@@ -763,13 +801,19 @@ void mergeInto(int n, uint32_t mask) {
   storeLook(n);
 }
 
+// The grand master after a recall: only the lights the recall set (a pinned one has it already).
+void masterAfterRecall(int pct) {
+  if (!s_begun) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_master = pct;
+  for (int s = 0; s < LIGHTS; s++) if (!s_pin[s]) scaleNow(s);
+}
+
 void master(int pct) {
   if (!s_begun) return;
   std::lock_guard<std::mutex> lk(mtx);
   s_master = pct;
-  for (int s = 0; s < LIGHTS; s++)
-    if (s_scaled[s] && s_dev[s].type == Dimmer)
-      want(s, true, (int)min(255L, lroundf(s_base[s] * pct / 100.0f)), 0);
+  for (int s = 0; s < LIGHTS; s++) scaleNow(s);
 }
 
 void activate(int n) {
@@ -778,6 +822,7 @@ void activate(int n) {
   const Look &l = s_look[n - 1];
   s_activeLook = n; s_master = 100;
   for (int s = 0; s < LIGHTS; s++) {
+    if (s_pin[s]) { s_ctrl[s] = false; continue; }
     s_scaled[s] = s_dev[s].type == Dimmer && l.mode[s] == On;
     s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (s_scaled[s]) s_base[s] = l.level[s];
@@ -819,7 +864,7 @@ void bake(int n, int pct) {
     const bool dim = s_dev[s].type == Dimmer;
     const bool on = onNow(s);
     if (goesIn(s, n, l)) {
-      s_ctrl[s] = true;                          // n is what's playing after the save
+      s_ctrl[s] = !s_pin[s];                     // n is what's playing after the save
       const uint8_t m = on ? On : Off;
       if (l.mode[s] != m) { l.mode[s] = m; changed = true; }
       if (!dim) continue;

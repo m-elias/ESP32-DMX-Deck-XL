@@ -124,7 +124,7 @@ window.addEventListener('load',c6Tick);
       }
       note('Restoring preset '+sc.n+'…');
       r=await post('/api/presets/save',{n:sc.n,name:sc.name,levels:sc.levels.join(','),fade:sc.fade==null?'':sc.fade,op:sc.op?'1':'0',
-        ...(sc.zone!=null?{zone:sc.zone?'1':'0'}:{}),
+        ...(sc.zone!=null?{zone:sc.zone?'1':'0'}:{}),...(sc.zones!=null?{zones:sc.zones}:{}),
         ...(sc.house?{house:sc.house.map(x=>x[0]+':'+x[1]).join(',')}:{})});
       if(!r.ok) throw 'Preset '+sc.n+': '+r.text;
     }

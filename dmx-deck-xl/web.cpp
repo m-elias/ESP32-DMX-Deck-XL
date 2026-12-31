@@ -130,6 +130,10 @@ static void wsEvent(AsyncWebSocket *, AsyncWebSocketClient *c, AwsEventType type
       if (buf[0] == 'k') deck::channelTap(atoi(eq + 1)); else deck::houseTap(atoi(eq + 1));
       return;
     }
+    if (!strcmp(buf, "y")) {                                       // "y=<i>": house key i held: pin / unpin
+      if (!deck::locked() || admin) deck::housePin(atoi(eq + 1));
+      return;
+    }
     // The deck's command keys: "zo=1" zones off, "ho=1" house lights off, "rv=1" revert,
     // "un=1" undo the last save (with the sender's rights).
     if (!strcmp(buf, "zo") || !strcmp(buf, "ho") || !strcmp(buf, "rv") || !strcmp(buf, "un")) {
@@ -300,7 +304,9 @@ static void addPresetRoutes() {
     if (e.isEmpty() && r->hasParam("house", true)) e = house::saveLook(intArg(r, "n", 0), formArg(r, "house"));
     // "Save faders to a preset": the house lights set by what's playing go in too
     // (as holding a preset key on the deck does).
+    if (e.isEmpty() && r->hasParam("zones", true)) presets::setZonesOf(intArg(r, "n", 0), strtoul(formArg(r, "zones").c_str(), nullptr, 10));
     if (e.isEmpty() && formArg(r, "stage") == "1") {
+      presets::setZonesOf(intArg(r, "n", 0), presets::playingZones());
       if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u);
       house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master());
     }
@@ -404,7 +410,7 @@ void appBackup(String &j, bool secrets) {
     for (int i = 0; i < presets::CHANNELS; i++) { if (i) j += ','; j += String(s.level[i]); }
     j += "],\"fade\":" + (s.fadeDs == presets::FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
     j += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(presets::isZone(n) ? "true" : "false") +
-         ",\"house\":" + house::lookJson(n) + "}";
+         ",\"zones\":" + String(presets::zonesOf(n)) + ",\"house\":" + house::lookJson(n) + "}";
   }
   j += "]";
   j += ",\"house\":" + house::configJson(secrets);   // the lights' MQTT password only with the secrets

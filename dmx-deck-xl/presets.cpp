@@ -13,6 +13,11 @@ static Preferences prefs;
 static std::mutex  mtx;
 static Preset       s_preset[COUNT];
 static int         s_active = 0;           // the preset last recalled or added (lead of a combination)
+// The zones a scene was saved with (bit n = zone n): while it plays their keys are lit, and a
+// tap takes that zone's lights out of it (s_out) or puts them back. The scene's own levels
+// already have the zones in them.
+static uint32_t    s_in[COUNT + 1];
+static volatile uint32_t s_out = 0;
 static uint32_t    s_combo = 0;            // presets playing: bit n = preset n (2+ bits = combined)
 static uint32_t    s_zones = 0;            // presets that are zones: bit n = preset n
 static inline uint32_t pbit(int n) { return 1u << n; }
@@ -36,6 +41,7 @@ static volatile uint32_t s_masterChangedAt = 0;
 static volatile bool s_manual = false;
 // Undo (one level) and "has anything changed on stage since the save"
 static Preset   s_undoPrev;
+static uint32_t s_undoIn = 0;                 // ... and its zones
 static int      s_undoN = 0;
 static uint32_t s_undoAt = 0;                 // when the last save happened
 static volatile uint32_t s_stageChanges = 0;  // bumped by recalls, Lights -/+, live faders
@@ -44,7 +50,7 @@ static uint32_t s_undoStage = 0;              // ...as it was at the last save
 // within 30 s (adjust, save, adjust, save) keeps the version from before the first.
 static void keepForUndo(int n) {
   house::keepForUndo(n);
-  if (!(s_undoN == n && millis() - s_undoAt < 30000)) { s_undoPrev = s_preset[n - 1]; s_undoN = n; }
+  if (!(s_undoN == n && millis() - s_undoAt < 30000)) { s_undoPrev = s_preset[n - 1]; s_undoIn = s_in[n]; s_undoN = n; }
   s_undoAt = millis();
 }
 
@@ -174,6 +180,13 @@ static void store(int n) {
   key[0] = 's';
   prefs.putBytes(key, &o, sizeof(o));
 }
+static void storeIn(int n, uint32_t zones) {
+  zones &= ~(pbit(n) | 3u);
+  if (zones == s_in[n]) return;
+  s_in[n] = zones;
+  char key[4]; snprintf(key, sizeof(key), "z%d", n);
+  if (zones) prefs.putUInt(key, zones); else prefs.remove(key);
+}
 static void loadLongName(int n, Preset &s) {
   char key[4]; snprintf(key, sizeof(key), "l%d", n);
   if (!prefs.isKey(key)) return;
@@ -213,6 +226,7 @@ void begin() {
     } else defaults(n, s);
     for (uint16_t &l : s.level) l = min(l, LEVEL_MAX);
     s.name[PRESET_NAME_MAX] = 0;
+    key[0] = 'z'; s_in[n] = prefs.isKey(key) ? prefs.getUInt(key, 0) & (pbit(COUNT + 1) - 1) & ~3u : 0;
   }
   defaults(1, s_preset[0]);          // Off is fixed
   // Zones: by default presets 9-16, so a new device's deck has Off + 2-8 on row 1
@@ -318,6 +332,14 @@ String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
     prefs.putUInt("zones", s_zones);
   }
   store(n);
+  uint32_t in = s_in[n];                                      // zones edited out of a scene don't light with it
+  for (int z = 2; z <= COUNT; z++) {
+    if (!(in & pbit(z))) continue;
+    bool any = false;
+    for (int i = 0; i < CHANNELS; i++) any |= s.level[i] && s_preset[z - 1].level[i];
+    if (!any) in &= ~pbit(z);
+  }
+  storeIn(n, isZone(n) ? 0 : in);
   s_version++;
   logf("preset %d \"%s\" saved", n, s.name);
   return String();
@@ -329,6 +351,29 @@ void recall(int n) { if (n >= 1 && n <= COUNT) recallMask(pbit(n), n); }
 // them (house lights: On wins over Off, dimmers take the highest). Fades with
 // the lead preset's time (the one just tapped). keepTrim: presets staying in keep
 // their trim (combining); fadeDs >= 0: a trim change (stage only, quick, no log).
+// The zones the scenes in mask were saved with, except ones already in mask by themselves.
+static uint32_t zonesIn(uint32_t mask) {
+  uint32_t z = 0;
+  for (int n = 2; n <= COUNT; n++) if ((mask & pbit(n)) && !isZone(n)) z |= s_in[n];
+  return z & s_zones & ~mask;
+}
+// Preset n's level for channel i, without the zones taken out of it.
+static uint16_t levelIn(int n, int i) {
+  const uint16_t v = s_preset[n - 1].level[i];
+  const uint32_t in = isZone(n) ? 0 : s_in[n] & s_zones;
+  if (!v || !(in & s_out)) return v;
+  bool out = false;
+  for (int z = 2; z <= COUNT; z++) {
+    if (!(in & pbit(z)) || !s_preset[z - 1].level[i]) continue;
+    if (!(s_out & pbit(z))) return v;                         // another of its zones has it too
+    out = true;
+  }
+  return out ? 0 : v;
+}
+static uint16_t fadeOf(int n) {
+  const uint16_t own = s_preset[n - 1].fadeDs;
+  return s_fadeMode == 0 ? s_fastDs : s_fadeMode == 2 ? s_slowDs : own == FADE_DEFAULT ? s_defaultFade : own;
+}
 static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs) {
   if (lead < 1 || lead > COUNT) return;
   mask |= pbit(lead);
@@ -337,14 +382,15 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs) {
   s_held = false;
   const Preset &s = s_preset[lead - 1];
   const bool trimOnly = fadeDs >= 0;
-  const uint16_t ds = trimOnly ? fadeDs : s_fadeMode == 0 ? s_fastDs : s_fadeMode == 2 ? s_slowDs
-                    : (s.fadeDs == FADE_DEFAULT ? s_defaultFade : s.fadeDs);
+  const uint16_t ds = trimOnly ? fadeDs : fadeOf(lead);
   for (int n = 1; n <= COUNT; n++) if (!keepTrim || !(mask & pbit(n))) s_trimD[n] = 0;
+  if (!keepTrim) s_out = 0;
+  s_out &= zonesIn(mask);
   uint16_t lv[CHANNELS] = {0};
   for (int n = 1; n <= COUNT; n++)
     if (mask & pbit(n))
       for (int i = 0; i < CHANNELS; i++)
-        lv[i] = max<uint16_t>(lv[i], min<long>(LEVEL_MAX, lroundf(s_preset[n - 1].level[i] * (100 + s_trimD[n]) / 100.0f)));
+        lv[i] = max<uint16_t>(lv[i], min<long>(LEVEL_MAX, lroundf(levelIn(n, i) * (100 + s_trimD[n]) / 100.0f)));
   portENTER_CRITICAL(&fmux);
   // From whatever is on stage now (master included) to the preset(s) at 100%.
   // (A grand master scales the output; the fade works below it.)
@@ -362,7 +408,7 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs) {
   s_masterChangedAt = 0;
   rememberPreset(lead, multi ? mask : 0);
   if (multi) house::recallMask(mask, ds); else house::recall(lead, ds);
-  if (s_grand && s_master != 100) house::master(s_master);
+  if (s_grand && s_master != 100) house::masterAfterRecall(s_master);
   if (multi) {
     String list; for (int n = 2; n <= COUNT; n++) if (mask & pbit(n)) { if (list.length()) list += '+'; list += String(n); }
     logf("recall presets %s combined, fade %.1f s (%s)%s", list.c_str(), ds / 10.0, fadeModeName(),
@@ -379,6 +425,12 @@ void toggle(int n) {
   if (n == 1) { recall(1); return; }
   uint32_t base = s_combo;
   if (!base || base == pbit(1) || s_held) { recall(n); return; }
+  if (zonesIn(base) & pbit(n)) {                              // a zone the playing scene was saved with
+    s_out ^= pbit(n);
+    recallMask(base, s_active, true, fadeOf(n));               // stage only: house lights stay
+    logf("zone %d \"%s\" %s", n, s_preset[n - 1].name, s_out & pbit(n) ? "taken out of the scene" : "back in the scene");
+    return;
+  }
   const uint32_t m = base ^ pbit(n);
   if (!m) return;
   if (m & pbit(n)) recallMask(m, n, true);                    // added: it leads
@@ -407,14 +459,17 @@ void trim(int n, int dir) {
 int trimOf(int n) { return n >= 1 && n <= COUNT ? 100 + s_trimD[n] : 100; }
 bool playing(int n) { return n >= 1 && n <= COUNT && (s_combo & pbit(n)); }
 bool isZone(int n) { return n >= 2 && n <= COUNT && (s_zones & pbit(n)); }
-bool anyZonePlaying() { return s_combo & s_zones; }
+// Its key is lit: playing by itself, or a zone of the scene that's playing.
+bool lit(int n) { return playing(n) || (n >= 2 && n <= COUNT && (zonesIn(s_combo) & ~s_out & pbit(n))); }
+bool anyZonePlaying() { return (s_combo & s_zones) || (zonesIn(s_combo) & ~s_out); }
 void zonesOff() {
   const uint32_t m = s_combo & ~s_zones;
-  if (m == s_combo) return;                                   // no zone playing
+  if (!anyZonePlaying()) return;
+  s_out |= zonesIn(m);                                        // also the ones in the scene
   if (!(m & ~pbit(1))) { recall(1); return; }                 // only zones were playing: Off
   int lead = s_active;
   if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
-  recallMask(m, lead);
+  recallMask(m, lead, true);
 }
 void revert() {
   if (!s_combo || !s_manual || s_active < 1) return;
@@ -423,10 +478,19 @@ void revert() {
 uint32_t zones() { return s_zones; }
 bool combined() { return s_combo & (s_combo - 1); }
 
+// The zones lit now, and the ones stored with a scene (backup, restore, web save).
+uint32_t playingZones() { return (s_combo & s_zones) | (zonesIn(s_combo) & ~s_out); }
+uint32_t zonesOf(int n) { return n >= 2 && n <= COUNT ? s_in[n] : 0; }
+void setZonesOf(int n, uint32_t zones) {
+  if (n < 2 || n > COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  storeIn(n, isZone(n) ? 0 : zones & (pbit(COUNT + 1) - 1));
+}
 void saveFromStage(int n, const char *where) {
   if (n < 2 || n > COUNT) return;                           // any preset but Off: what's playing goes into it
   if (dmx::mode() == dmx::Mode::Console) return;
   const uint32_t from = s_combo & ~pbit(1);                  // the preset(s) playing (not Off)
+  const uint32_t zonesOn = playingZones();
   // The engine's levels times brightness, not the capped output: a preset
   // brightened past full keeps its balance.
   uint16_t lv[CHANNELS];
@@ -444,6 +508,7 @@ void saveFromStage(int n, const char *where) {
     Preset &s = s_preset[n - 1];
     memcpy(s.level, lv, sizeof(lv));
     store(n);
+    storeIn(n, isZone(n) ? 0 : zonesOn);
   }
   portENTER_CRITICAL(&fmux);
   if (!s_grand) {                                            // the master is now in the preset: back to 100 %
@@ -451,7 +516,7 @@ void saveFromStage(int n, const char *where) {
     f_fading = false; f_engaged = true; s_master = 100; m_now = 100; m_ramping = false;
   }
   portEXIT_CRITICAL(&fmux);
-  s_masterChangedAt = 0; s_active = n; s_combo = pbit(n); rememberPreset(n, 0); s_manual = false;
+  s_masterChangedAt = 0; s_active = n; s_combo = pbit(n); s_out = 0; rememberPreset(n, 0); s_manual = false;
   s_undoStage = ++s_stageChanges;
   s_version++;
   logf("preset %d \"%s\" saved from the stage %s", n, s_preset[n - 1].name, where);
@@ -507,6 +572,7 @@ String undo(auth::Role role, const char *where) {
   {
     std::lock_guard<std::mutex> lk(mtx);
     s_preset[n - 1] = s_undoPrev;
+    storeIn(n, s_undoIn);
     house::undo(n);
     store(n);
     s_undoN = 0;
@@ -600,7 +666,7 @@ String saveConsoleSettings(int handback, int blinks, int powerOn) {
 }
 
 int active() { return s_active; }
-void setActive(int n) { if (n >= 1 && n <= COUNT) { s_active = n; s_combo = pbit(n); s_manual = false; house::activate(n); } }
+void setActive(int n) { if (n >= 1 && n <= COUNT) { s_active = n; s_combo = pbit(n); s_out = 0; s_manual = false; house::activate(n); } }
 uint32_t combo() { return s_combo; }
 uint32_t version() { return s_version; }
 

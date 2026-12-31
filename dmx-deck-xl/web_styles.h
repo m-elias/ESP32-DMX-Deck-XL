@@ -25,6 +25,8 @@ const char DECK_CSS[] PROGMEM = R"rawliteral(
 .dkey.active{background:#2ecc71; color:#000;}
 .dkey.other{color:#777; font-weight:normal;}
 .dkey.light{flex-direction:column;}
+.dkey.pinned{box-shadow:inset 0 0 0 3px #4db2ff !important;}
+.dkey.pinned::after{content:"📌"; position:absolute; top:3%; right:5%; font-size:.75em;}
 .dkey.fn{flex-direction:column; color:#ddd; font-weight:normal;}
 .dkey small{display:block; font-weight:bold; color:inherit; font-size:1.15em; margin-top:.2em;}
 .deck.editing .dkey.fn{opacity:.35;}

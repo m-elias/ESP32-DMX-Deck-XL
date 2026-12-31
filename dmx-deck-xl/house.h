@@ -57,9 +57,12 @@ struct DeckKey {
   bool    online;                        // (dimmers: any of them)
   bool    on;                            // (dimmers: any of them)
   uint8_t level;                         // dimmers: the highest level (0-255)
+  bool    pinned;                        // presets leave it alone
 };
 DeckKey deckKey(int i);
 void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
+void    deckPin(int i);                  // key held: presets leave its light(s) alone, or set them again
+bool    unpinnedOn();                    // a light that isn't pinned is on
 bool    anyOn();                         // any house light on
 void    allOff();                        // every house light off
 
@@ -82,6 +85,7 @@ void   recall(int n, uint16_t fadeDs);   // a preset was recalled (master back t
 // the highest level), else Off if any has it Off, else left as it is.
 void   recallMask(uint32_t mask, uint16_t fadeDs);
 void   mergeInto(int n, uint32_t mask);     // what's playing saved into preset n: the lights it sets
+void   masterAfterRecall(int pct);      // the grand master, on the lights a recall just set
 void   master(int pct);                  // Lights −/+ moved the master
 void   activate(int n);                  // preset n is on stage without a recall (saved while previewed)
 void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)

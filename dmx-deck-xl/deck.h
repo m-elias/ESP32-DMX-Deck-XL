@@ -37,8 +37,9 @@ void setKeyCorner(int px);        // redraws every key
 struct Face {
   char text[40]; uint32_t bg, fg;
   uint8_t fill = 0; uint32_t fillBg = 0;      // deck only: lower part filled (a hold's progress)
+  bool pin = false;                           // a pinned house light: marked
   bool operator==(const Face &o) const {
-    return bg == o.bg && fg == o.fg && fill == o.fill && fillBg == o.fillBg && !strcmp(text, o.text);
+    return bg == o.bg && fg == o.fg && fill == o.fill && fillBg == o.fillBg && pin == o.pin && !strcmp(text, o.text);
   }
 };
 Face faceFor(int key, bool web = false);   // web: without the deck-only approval / reset messages
@@ -49,6 +50,8 @@ void togglePage();
 int  presetForKey(int k);         // the preset on key k on the page shown, 0 = none
 int  presetForKey(int k, int page);
 void channelTap(int i);           // page 2: DMX channel i (0-based) on at full over what's playing, or off
+void housePin(int i);             // house key i held: presets leave its light alone, or set it again
+void housePin(int i);             // house row key i held: presets leave its light alone, or set it again
 void houseTap(int i);             // house row key i (0-7)
 
 // Password reset from the deck (off unless an admin allows it): hold Lock +

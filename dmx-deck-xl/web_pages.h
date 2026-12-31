@@ -763,7 +763,7 @@ function render(){
       return `<button class="${cls}" style="${choosing?'':fc.style}" onclick="keyTap(${s.n})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
     }
     if(k=='c') return `<button class="dkey light" style="${fc.style}" onclick="fnKey('k=${arg}')" title="On or off">${fc.html}</button>`;
-    if(k=='h') return f[0]?`<button class="dkey light" style="${fc.style}" onclick="houseKey(${arg})" title="On or off">${fc.html}</button>`
+    if(k=='h') return f[0]?`<button class="dkey light${f[5]?' pinned':''}" style="${fc.style}" onclick="houseKey(${arg})" onpointerdown="houseDown(${arg})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${f[5]?'On or off. Pinned: presets leave it alone. Hold to unpin':'On or off. Hold to pin it: presets then leave it alone'}">${fc.html}</button>`
                           :`<button class="dkey other" disabled></button>`;
     if(k=='pg') return `<button class="dkey fn page" style="${fc.style}" onclick="pageKey()" title="Other deck page">${fc.html}</button>`;
     if(k=='m-'||k=='m+') return `<button class="dkey fn" style="${fc.style}" onclick="fnKey('m=${k=='m+'?1:-1}')">${fc.html}</button>`;
@@ -811,7 +811,13 @@ function blinkKeys(){                    // hand-back from the console: the deck
 // More / Back still switches pages.
 const choosingNow=()=>mode=='edit'||picking;
 function pageKey(){ if(ws&&ws.readyState===1) ws.send('p=1'); }
-function houseKey(i){ if(choosingNow()||lockedOut()) return; if(ws&&ws.readyState===1) ws.send('x='+i); }
+// Held 2 s (as on the deck): pin the house light, or unpin it.
+function houseDown(i){
+  lpDone=false; clearTimeout(lpTimer);
+  if(choosingNow()||lockedOut()) return;
+  lpTimer=setTimeout(()=>{ lpDone=true; if(ws&&ws.readyState===1) ws.send('y='+i); if(navigator.vibrate) navigator.vibrate(25); },2000);
+}
+function houseKey(i){ if(lpDone){ lpDone=false; return; } if(choosingNow()||lockedOut()) return; if(ws&&ws.readyState===1) ws.send('x='+i); }
 function houseOff(){ if(choosingNow()||lockedOut()) return; if(ws&&ws.readyState===1) ws.send('ho=1'); }
 function deckKey(cmd){ if(choosingNow()) return; if(ws&&ws.readyState===1) ws.send(cmd); }
 function fnKey(cmd){ if(choosingNow()||data.mode=='console'||lockedOut()) return; if(ws&&ws.readyState===1) ws.send(cmd); }

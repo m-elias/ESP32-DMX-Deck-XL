@@ -42,6 +42,10 @@ static std::atomic<bool> s_redrawAll{false};
 // Preset key held: SAVE_HOLD_MS (3 s) saves the stage (master included) into the preset.
 static constexpr uint32_t SAVE_HOLD_MS = 3000;
 static constexpr uint32_t HOLD_SHOW_MS = 400;    // "Hold" (and the fill) from here
+// House light key: let go within PIN_SHOW_MS = on/off, held PIN_HOLD_MS = pin (or unpin) it.
+static constexpr uint32_t PIN_HOLD_MS = 2000, PIN_SHOW_MS = 600;
+static std::atomic<int>  s_houseHoldKey{-1};
+static std::atomic<uint32_t> s_houseHoldAt{0};
 static std::atomic<int>  s_presetHoldKey{-1};       // key being held (its recall waits for release)
 static std::atomic<int>  s_trimKey{-1};             // held preset key being trimmed with Lights -/+
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
@@ -146,6 +150,7 @@ void channelTap(int i) {
   presets::liveSet(i, dmx::get(presets::firstChannel() + i) ? 0 : 255);
 }
 void houseTap(int i) { house::deckTap(i); }
+void housePin(int i) { house::deckPin(i); }
 
 uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown on Status)
 
@@ -201,8 +206,10 @@ Face faceFor(int k, bool web) {
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
     // it saves the changes into it).
+    // Off, with a house light on that isn't pinned: something is on, so it isn't green.
+    else if (n == 1 && presets::playing(1) && !presets::manual() && house::unpinnedOn()) {}
     else if (presets::playing(n) && presets::manual()) { f.bg = 0x5B3F8C; f.fg = 0xFFFFFF; }
-    else if (presets::playing(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
+    else if (presets::lit(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
     return f;
   }
   if (r == R_CHANNEL) {
@@ -218,6 +225,16 @@ Face faceFor(int k, bool web) {
   if (r == R_HOUSE) {
     const house::DeckKey h = house::deckKey(k % COLS);
     if (!h.name[0]) { f.text[0] = 0; return f; }
+    const uint32_t held = millis() - s_houseHoldAt;
+    if (!web && s_houseHoldKey == k && held >= PIN_SHOW_MS && held < 60000) {      // the hold's progress, as on a preset key
+      const float p = constrain((float)(held - PIN_SHOW_MS) / (PIN_HOLD_MS - PIN_SHOW_MS), 0.f, 1.f);
+      strlcpy(f.text, h.pinned ? "Hold\nto unpin" : "Hold\nto pin", sizeof(f.text));
+      f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x1F6FB5;
+      f.fill = (uint8_t)lroundf((h.pinned ? 1.f - p : p) * 255);
+      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
+      return f;
+    }
+    f.pin = h.pinned;
     if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
@@ -335,7 +352,7 @@ static const char *roleCode(Role r) {
 }
 
 // The faces as JSON for the web pages: [["text","#bg","#fg","role",arg],...], arg =
-// the preset (s), channel index (c) or house key (h). The Lights page draws its keys
+// the preset (s), channel index (c) or house key (h); a pinned house light has a 6th: 1. The Lights page draws its keys
 // from these, so it always matches the deck.
 String facesJson() {
   String j = "[";
@@ -349,7 +366,7 @@ String facesJson() {
       else { if (*t == '"' || *t == '\\') j += '\\'; j += *t; }
     }
     const int arg = r == R_PRESET ? presetForKey(k) : r == R_CHANNEL ? k : r == R_HOUSE ? k % COLS : 0;
-    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg);
+    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d%s]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg, f.pin ? ",1" : "");
     j += c;
   }
   return j + "]";
@@ -751,7 +768,7 @@ static uint8_t s_rep[IMG_REPORT];
 
 static bool sendKey(int key, const Face &f) {
   const uint32_t t0 = millis();
-  const size_t len = keys::draw(f.text, f.bg, f.fg, true, s_jpg, sizeof(s_jpg), nullptr, f.fill, f.fillBg);
+  const size_t len = keys::draw(f.text, f.bg, f.fg, true, s_jpg, sizeof(s_jpg), nullptr, f.fill, f.fillBg, f.pin);
   if (!len) return false;
   s_lastJpg = len;
   for (size_t sent = 0, page = 0; sent < len; page++) {
@@ -783,7 +800,7 @@ static void onKey(int k) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
         if (s_presetHoldKey == j) { s_presetHoldKey = -1; s_presetHolding = false; }
-        if (!presets::playing(presetForKey(j))) presets::recall(presetForKey(j));
+        if (!presets::lit(presetForKey(j))) presets::recall(presetForKey(j));
         presets::toggle(n);
         return;
       }
@@ -795,7 +812,11 @@ static void onKey(int k) {
     presets::recall(n);                                             // ignored while the console is in control
   }
   else if (r == R_CHANNEL) channelTap(k);
-  else if (r == R_HOUSE) houseTap(k % COLS);
+  else if (r == R_HOUSE) {                                     // on/off when let go; held: pin (deck task)
+    const int was = s_houseHoldKey;
+    if (was >= 0) houseTap(was % COLS);                        // two at once: the first one is a tap
+    s_houseHoldAt = millis(); s_houseHoldKey = k;
+  }
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
     const int other = keyOf(s_page, r == R_LIGHTS_DOWN ? R_LIGHTS_UP : R_LIGHTS_DOWN);
     // A playing preset's key held down: Lights -/+ trims that preset only (both
@@ -927,6 +948,17 @@ static void deckTask(void *) {
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
     { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
+
+    // A house light key: see PIN_HOLD_MS. Let go in between = nothing.
+    if (const int hh = s_houseHoldKey; hh >= 0) {
+      const uint32_t held = millis() - s_houseHoldAt;
+      const bool down = s_keysDown & (1u << hh);
+      if (!down || held >= PIN_HOLD_MS) {
+        s_houseHoldKey = -1;
+        if (down) { if (!s_locked) housePin(hh % COLS); }
+        else if (held < PIN_SHOW_MS + 50) houseTap(hh % COLS);
+      }
+    }
 
     // Polling: ask for the key report over the control channel (HID GET_REPORT, input).
     static uint32_t pollAt = 0;
