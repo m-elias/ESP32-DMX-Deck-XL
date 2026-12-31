@@ -31,6 +31,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   full on stage. With a scene's key held, Lights −/+ does nothing.
 - Hold the house dimmers' key and press Lights −/+ to change only them, up to 100 % whatever Lights is at.
 - Page 2: a single light's key turns it on at the Lights −/+ brightness, like the presets (it came on at full).
+- All keys use the thinner font (it was bold where it fitted): sharper on the XL.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and
   its signal.

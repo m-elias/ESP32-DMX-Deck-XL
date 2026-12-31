@@ -187,7 +187,7 @@ Page 2 (Lights):
 - **Lights >** and **< Presets** switch pages. Lights −/+ on the left and Status
   and the page key on the right are in the same place on both pages.
 
-**Key text:** names are drawn in 12 pt bold (regular when bold doesn't fit),
+**Key text:** names are drawn in a 12 pt font,
 up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up to
 24 characters.
 

@@ -1,11 +1,10 @@
 // ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Fonts: GNU FreeFont (FreeSansBold) as converted by Adafruit GFX, GPLv3 with
+// Fonts: GNU FreeFont (FreeSans) as converted by Adafruit GFX, GPLv3 with
 // the font exception.
 #include "keys.h"
 #include <Adafruit_GFX.h>
-#include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSans12pt7b.h>
 #include <JPEGENC.h>
 #include <mutex>
@@ -20,12 +19,10 @@ int  corner() { return s_corner; }
 static constexpr int MARGIN = 4;                 // keep text off the rounded key edge
 static constexpr int MAXW = SIZE - 2 * MARGIN;
 
-struct FontStep { const GFXfont *font; int ascent, lineH, maxLines; };
-static const FontStep STEPS[] = {
-  // One size on every key (12 pt: three lines fit, as "Master / - / 100%" needs).
-  { &FreeSansBold12pt7b, 17, 23, 3 },
-  { &FreeSans12pt7b,     17, 23, 3 },   // not bold: a little narrower, for words like "Console"
-};
+// One font and size on every key: 12 pt, so three lines fit ("Master / - / 100%"). Not bold:
+// sharper on the XL, and narrower.
+static const GFXfont *const FONT = &FreeSans12pt7b;
+static constexpr int ASCENT = 17, LINE_H = 23, MAX_LINES = 3;
 
 static std::mutex   mtx;
 static GFXcanvas16 *s_canvas = nullptr;
@@ -138,21 +135,14 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
 
   String t(text); t.trim();
   const bool explicitLines = t.indexOf('\n') >= 0;
-  String lines[3];
+  String lines[MAX_LINES];
   int n = 0;
-  const FontStep *step = nullptr;
-  for (const FontStep &fs : STEPS) {
-    s_canvas->setFont(fs.font);
-    if (explicitLines ? splitLines(t, fs.maxLines, lines, n) : wrapWords(t, fs.maxLines, lines, n)) { step = &fs; break; }
-  }
-  if (!step) {                                    // nothing fits by words
-    step = &STEPS[0];
-    s_canvas->setFont(step->font);
-    wrapChars(t, step->maxLines, lines, n);
-  }
+  s_canvas->setFont(FONT);
+  if (!(explicitLines ? splitLines(t, MAX_LINES, lines, n) : wrapWords(t, MAX_LINES, lines, n)))
+    wrapChars(t, MAX_LINES, lines, n);            // doesn't fit by words
 
-  int y = (SIZE - n * step->lineH) / 2 + step->ascent;
-  for (int i = 0; i < n; i++, y += step->lineH) {
+  int y = (SIZE - n * LINE_H) / 2 + ASCENT;
+  for (int i = 0; i < n; i++, y += LINE_H) {
     int16_t x1, y1; uint16_t w, h;
     s_canvas->getTextBounds(lines[i].c_str(), 0, 0, &x1, &y1, &w, &h);
     s_canvas->setCursor((SIZE - (int)w) / 2 - x1, y);

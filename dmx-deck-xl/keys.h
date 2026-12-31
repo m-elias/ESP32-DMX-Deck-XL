@@ -1,7 +1,7 @@
 // ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Draws a 96x96 Stream Deck XL key: the preset name centred in 12 pt bold,
+// Draws a 96x96 Stream Deck XL key: the preset name centred in 12 pt,
 // up to 3 lines (about 7 characters a line), and encodes it as JPEG, the
 // format the XL takes. The Presets page can show these images so names can be
 // checked for fit.
