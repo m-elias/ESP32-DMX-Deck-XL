@@ -1,4 +1,4 @@
-// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host (ESP32-S3 only)
+// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Stream Deck XL protocol (Elgato's HID reference; the same commands as the MK.2):
@@ -15,13 +15,14 @@
 //   deck       opens the deck, reads its keys, draws and sends key images,
 //              and acts on presses (same actions as the Presets page)
 #include "deck.h"
-#include "net.h"
+#include "src/webui/net.h"
+#include "src/webui/eth.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <atomic>
 #include "presets.h"
 #include "dmx.h"
-#include "auth.h"
+#include "src/webui/auth.h"
 #include "keys.h"
 #include "house.h"
 
@@ -34,11 +35,22 @@ static std::atomic<bool> s_brightDirty{true};
 static std::atomic<bool> s_resetAllowed{false};
 static std::atomic<bool> s_locked{false};
 static std::atomic<bool> s_lockHolding{false};
+static constexpr uint32_t LOCK_HOLD_MS = 2000;      // Lock key held this long: lock / unlock
+static std::atomic<uint32_t> s_lockStart{0};        // millis() the Lock key went down
+static std::atomic<uint32_t> s_lockedAt{0};         // millis() the deck's Lock key last locked/unlocked
 static std::atomic<bool> s_redrawAll{false};
 // Preset key held: SAVE_HOLD_MS (3 s) saves the stage (master included) into the preset.
 static constexpr uint32_t SAVE_HOLD_MS = 3000;
 static constexpr uint32_t HOLD_SHOW_MS = 400;    // "Hold" (and the fill) from here
+// House light key: let go within PIN_SHOW_MS = on/off, held PIN_HOLD_MS = pin (or unpin) it.
+static constexpr uint32_t PIN_HOLD_MS = 2000, PIN_SHOW_MS = 600;
+static std::atomic<int>  s_houseHoldKey{-1};
+static std::atomic<uint32_t> s_houseHoldAt{0};
 static std::atomic<int>  s_presetHoldKey{-1};       // key being held (its recall waits for release)
+static std::atomic<int>  s_trimKey{-1};             // held preset key being trimmed with Lights -/+
+// A scene's key held: the house keys show what that scene does with each light, and a tap changes it.
+static std::atomic<int>  s_sceneKey{-1};
+static std::atomic<uint32_t> s_sceneAt{0};
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
 static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key went down
 static std::atomic<int>  s_savedKey{-1};
@@ -119,6 +131,15 @@ void setMaxBrightness(int pct) {
   s_maxBright = constrain(pct, 10, 100); prefs.putInt("maxbr", s_maxBright);
   if (s_bright > s_maxBright) { s_bright = (int)s_maxBright; s_brightDirty = true; prefs.putInt("bright", s_bright); }
 }
+// The XL's backlight hardly changes between 50 and 80 of what it's sent (seen on the
+// deck, up and down alike), so the shown 10-100 % skips that stretch: ten steps that each
+// make a visible difference. 87 and 93 for 80 and 90 % were a jump, then hardly a change.
+static uint8_t backlight(int pct) {
+  static const uint8_t SEND[] = {10, 17, 23, 30, 37, 43, 50, 83, 90, 100};   // for 10, 20 ... 100 %
+  pct = constrain(pct, 10, 100);
+  const int i = pct / 10 - 1, part = pct % 10;
+  return part ? SEND[i] + (SEND[i + 1] - SEND[i]) * part / 10 : SEND[i];
+}
 void brightnessStep(int dir) {
   int b = constrain(s_bright + (dir > 0 ? 10 : -10), 10, (int)s_maxBright);
   if (b == s_bright) return;
@@ -126,12 +147,13 @@ void brightnessStep(int dir) {
   prefs.putInt("bright", b);
 }
 
-// Each light on its own key (page 2): on at full over what's playing, or off.
+// Each light on its own key (page 2): on (at the Lights -/+ brightness) over what's playing, or off.
 void channelTap(int i) {
   if (i < 0 || i >= presets::channels() || dmx::mode() == dmx::Mode::Console) return;
-  presets::liveSet(i, dmx::get(presets::firstChannel() + i) ? 0 : 255);
+  presets::channelToggle(i);
 }
 void houseTap(int i) { house::deckTap(i); }
+void housePin(int i) { house::deckPin(i); }
 
 uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown on Status)
 
@@ -153,6 +175,13 @@ Face faceFor(int k, bool web) {
     const int n = presetForKey(k);
     const bool zone = presets::isZone(n);
     strlcpy(f.text, presets::get(n).name, sizeof(f.text));
+    if (!web && s_trimKey == k) {                 // held, Lights -/+ trimming it: its level
+      String nm = presets::get(n).name;           // two lines at most, to leave one for the level
+      if (nm.length() > 14) { const int sp = nm.lastIndexOf(' ', 14); nm = nm.substring(0, sp > 0 ? sp : 14); }
+      snprintf(f.text, sizeof(f.text), "%s\n(%d%%)", nm.c_str(), presets::trimOf(n));
+      f.bg = 0x8A4500; f.fg = 0xFFFFFF;
+      return f;
+    }
     if (!web && s_presetHolding && s_presetHoldKey == k) {
       // The hold's progress, visible round a finger: saving fills the key from
       // the bottom up (green); undoing a save just made drains it (orange).
@@ -180,8 +209,10 @@ Face faceFor(int k, bool web) {
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
     // it saves the changes into it).
+    // Off, with a house light on that isn't pinned: something is on, so it isn't green.
+    else if (n == 1 && presets::playing(1) && !presets::manual() && house::unpinnedOn()) {}
     else if (presets::playing(n) && presets::manual()) { f.bg = 0x5B3F8C; f.fg = 0xFFFFFF; }
-    else if (presets::playing(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
+    else if (presets::lit(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
     return f;
   }
   if (r == R_CHANNEL) {
@@ -194,10 +225,35 @@ Face faceFor(int k, bool web) {
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     return f;
   }
+  if (const int sk = s_sceneKey; r == R_HOUSE && !web && sk >= 0 && millis() - s_sceneAt >= HOLD_SHOW_MS) {
+    // "Under\nBalcony\nLeave": two lines of name at most
+    const house::LookKey l = house::lookKey(presetForKey(sk), k % COLS);
+    if (!l.name[0]) { f.text[0] = 0; return f; }
+    String nm = l.name;
+    if (nm.length() > 14) { const int sp = nm.lastIndexOf(' ', 14); nm = nm.substring(0, sp > 0 ? sp : 14); }
+    char st[8];
+    if (l.mode == house::On && l.level) snprintf(st, sizeof(st), "%d%%", max(1, (l.level * 100 + 127) / 255));
+    else strlcpy(st, l.mode == house::On ? "On" : l.mode == house::Off ? "Off" : "Leave", sizeof(st));
+    snprintf(f.text, sizeof(f.text), "%s\n%s", nm.c_str(), st);
+    if (l.mode == house::On) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
+    else if (l.mode == house::Off) { f.bg = 0x3A3A3A; f.fg = 0xFFFFFF; }
+    else { f.bg = 0x000000; f.fg = 0x8FA3B8; }                     // Leave: no tile
+    return f;
+  }
   if (r == R_HOUSE) {
     const house::DeckKey h = house::deckKey(k % COLS);
     if (!h.name[0]) { f.text[0] = 0; return f; }
-    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, (h.level * 100 + 127) / 255);
+    const uint32_t held = millis() - s_houseHoldAt;
+    if (!web && s_houseHoldKey == k && held >= PIN_SHOW_MS && held < 60000) {      // the hold's progress, as on a preset key
+      const float p = constrain((float)(held - PIN_SHOW_MS) / (PIN_HOLD_MS - PIN_SHOW_MS), 0.f, 1.f);
+      strlcpy(f.text, h.pinned ? "Hold\nto unpin" : "Hold\nto pin", sizeof(f.text));
+      f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x1F6FB5;
+      f.fill = (uint8_t)lroundf((h.pinned ? 1.f - p : p) * 255);
+      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
+      return f;
+    }
+    f.pin = h.pinned;
+    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
     else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
@@ -228,11 +284,26 @@ Face faceFor(int k, bool web) {
       if (con || lk) f.fg = DIM;
       break;
     }
-    case R_LOCK:
-      if (!web && s_lockHolding) strlcpy(f.text, "Hold", sizeof(f.text));     // keep holding: 2 s
-      else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
+    case R_LOCK: {
+      const uint32_t held = millis() - s_lockStart;
+      if (!web && s_lockHolding && held >= HOLD_SHOW_MS) {
+        // Like hold-to-save: locking fills the key red from the bottom up,
+        // unlocking drains the red away.
+        const float p = constrain((float)(held - HOLD_SHOW_MS) / (LOCK_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
+        strlcpy(f.text, s_locked ? "Hold to\nunlock" : "Hold\nto lock", sizeof(f.text));
+        f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x9C2A1E;
+        f.fill = (uint8_t)lroundf((s_locked ? 1.f - p : p) * 255);
+        f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
+      } else if (!web && s_lockedAt && millis() - s_lockedAt < 1500) {   // flash 3 times, then the word
+        const uint32_t t = millis() - s_lockedAt;
+        const bool flash = t < 600 && (t / 100) % 2 == 0;
+        strlcpy(f.text, s_locked ? "Locked" : "Lock", sizeof(f.text));   // "Unlocked" is too wide
+        if (s_locked) { f.bg = flash ? 0xE74C3C : 0x9C2A1E; f.fg = flash ? 0x000000 : 0xFFFFFF; }
+        else if (flash) { f.bg = 0xDDE2E8; f.fg = 0x000000; }
+      } else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
       else strlcpy(f.text, "Lock", sizeof(f.text));
       break;
+    }
     case R_PAGE:
       strlcpy(f.text, s_page ? "< Presets" : "Lights >", sizeof(f.text));
       f.bg = NAV_BG;
@@ -266,7 +337,7 @@ Face faceFor(int k, bool web) {
       else if (!web && addrLeft > 0) {
         // Pressed: how to reach the web page. With Wi-Fi: the name (3 s), then the IP (3 s);
         // without: the setup hotspot.
-        const bool wifi = WiFi.status() == WL_CONNECTED;
+        const bool wifi = WiFi.status() == WL_CONNECTED || eth::hasIp();
         if (!wifi) {                                                       // "Hotspot" / "DMX-Deck-XL" / "-8B48"
           const String h = net::hotspotSsid(); const int d = h.lastIndexOf('-');
           if (d > 0) snprintf(f.text, sizeof(f.text), "Hotspot\n%s\n%s", h.substring(0, d).c_str(), h.substring(d).c_str());
@@ -299,7 +370,7 @@ static const char *roleCode(Role r) {
 }
 
 // The faces as JSON for the web pages: [["text","#bg","#fg","role",arg],...], arg =
-// the preset (s), channel index (c) or house key (h). The Lights page draws its keys
+// the preset (s), channel index (c) or house key (h); a pinned house light has a 6th: 1. The Lights page draws its keys
 // from these, so it always matches the deck.
 String facesJson() {
   String j = "[";
@@ -313,7 +384,7 @@ String facesJson() {
       else { if (*t == '"' || *t == '\\') j += '\\'; j += *t; }
     }
     const int arg = r == R_PRESET ? presetForKey(k) : r == R_CHANNEL ? k : r == R_HOUSE ? k % COLS : 0;
-    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg);
+    snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d%s]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg, f.pin ? ",1" : "");
     j += c;
   }
   return j + "]";
@@ -321,7 +392,7 @@ String facesJson() {
 
 }  // namespace deck
 
-#if !CONFIG_IDF_TARGET_ESP32S3
+#if !CONFIG_IDF_TARGET_ESP32S3 && !CONFIG_IDF_TARGET_ESP32P4
 
 namespace deck {
 void begin() { loadBrightness(); }
@@ -333,7 +404,9 @@ String json() { return "{\"sup\":false}"; }
 #else
 
 #include "usb/usb_host.h"
+#if CONFIG_IDF_TARGET_ESP32S3
 #include "soc/usb_dwc_struct.h"
+#endif
 #include <esp_log.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
@@ -394,7 +467,7 @@ static const Model MODELS[] = {
 static Face s_sent[KEYS];
 static bool s_sentOk[KEYS];
 constexpr int IMG_REPORT = 1024, IMG_HEADER = 8, IMG_PAYLOAD = IMG_REPORT - IMG_HEADER;
-constexpr int IN_SIZE = 512;
+constexpr int IN_SIZE = 512, IN_MAX = 1024;     // key reports: asked for / the largest packet a deck may use
 
 enum class State : uint8_t { Starting, Waiting, Ready, Other, Error };
 static const char *stateName(State s) {
@@ -409,7 +482,7 @@ static const char *stateName(State s) {
 
 // ---- shared state (shown on the web pages) ---------------------------------
 static std::mutex        infoMtx;
-static String            s_model, s_serial, s_fw, s_msg, s_pid;
+static String            s_model, s_serial, s_fw, s_msg, s_pid, s_speed;
 static std::atomic<State> s_state{State::Starting};
 static std::atomic<uint32_t> s_keysDown{0};
 static std::atomic<uint32_t> s_presses{0};
@@ -445,7 +518,7 @@ static void clientCb(const usb_host_client_event_msg_t *msg, void *) {
 }
 
 // Called for every device the host enumerates, as soon as its device
-// descriptor is read: proof the S3 sees it, before anything can go wrong later.
+// descriptor is read: proof the board sees it, before anything can go wrong later.
 static bool enumFilter(const usb_device_desc_t *dd, uint8_t *) {
   logf("USB device %04x:%04x seen (USB %x.%02x, class %d)", dd->idVendor, dd->idProduct,
        dd->bcdUSB >> 8, dd->bcdUSB & 0xFF, dd->bDeviceClass);
@@ -459,6 +532,13 @@ static void libTask(void *) {
   usb_host_config_t cfg = {};
   cfg.intr_flags = ESP_INTR_FLAG_LEVEL1;
   cfg.enum_filter_cb = enumFilter;
+  const bool useDefaults = prefs.getBool("fifobad", false);
+#if CONFIG_IDF_TARGET_ESP32P4
+  // High-speed USB: images go out in packets of 512 bytes, so sending gets room for two
+  // of them: 320 lines of 4 bytes. Control TX 64, RX 480 (key reports, with room to spare).
+  // The packet buffer is 1024 lines, less what the hardware keeps for itself.
+  const unsigned nptx = 64, ptx = 320, rx = 480;
+#else
   // The MK.2 sends its key reports as single 512-byte packets even at full
   // speed, so give most of the USB packet buffer to receiving. The usable
   // size is in a hardware register (on the S3 it's 200 lines of 4 bytes; the
@@ -466,14 +546,15 @@ static void libTask(void *) {
   // Control TX: 16 lines (one 64-byte packet), periodic TX: 48 (three of the
   // 64-byte image packets), RX: the rest (136 lines = 544 B, room for one
   // 512-byte packet plus its status words).
-  const bool useDefaults = prefs.getBool("fifobad", false);
   unsigned depth = USB_DWC.ghwcfg3_reg.dfifodepth;
   if (depth < 150 || depth > 1024) depth = 200;   // clock may be off before install: use the S3's value
+  const unsigned nptx = 16, ptx = 48, rx = depth - 64;
+#endif
   if (!useDefaults) {
-    cfg.fifo_settings_custom.nptx_fifo_lines = 16;
-    cfg.fifo_settings_custom.ptx_fifo_lines  = 48;
-    cfg.fifo_settings_custom.rx_fifo_lines   = depth - 64;
-    logf("starting USB host (buffer %u lines: RX %u)", depth, depth - 64);
+    cfg.fifo_settings_custom.nptx_fifo_lines = nptx;
+    cfg.fifo_settings_custom.ptx_fifo_lines  = ptx;
+    cfg.fifo_settings_custom.rx_fifo_lines   = rx;
+    logf("starting USB host (buffer lines: RX %u, TX %u + %u)", rx, nptx, ptx);
   } else logf("starting USB host (standard buffers; keys by polling)");
   esp_err_t err = usb_host_install(&cfg);
   if (err != ESP_OK) {
@@ -621,6 +702,9 @@ static bool openDevice(uint8_t addr) {
     usb_host_device_close(s_client, s_dev); s_dev = nullptr;
     return false;
   }
+  usb_device_info_t di = {};
+  usb_host_device_info(s_dev, &di);
+  const bool highSpeed = di.speed == USB_SPEED_HIGH;
   const usb_config_desc_t *cd;
   usb_host_get_active_config_descriptor(s_dev, &cd);
   const usb_intf_desc_t *intf = nullptr;
@@ -636,15 +720,15 @@ static bool openDevice(uint8_t addr) {
     int off = 0;
     const usb_ep_desc_t *ep = usb_parse_endpoint_descriptor_by_index(intf, i, cd->wTotalLength, &off);
     if (!ep || (ep->bmAttributes & 0x03) != 0x03) continue;  // interrupt endpoints only
-    // The MK.2 described its interrupt endpoints as 512-byte packets even at
-    // full speed, where the limit is 64 (the S3's USB is full speed only).
-    // The host library then refuses them. Linux fixes this the same way:
+    // At high speed (ESP32-P4) both endpoints are used as the deck describes them.
+    // At full speed the limit is 64 bytes, but the decks still describe 512 or 1024;
+    // the host library refuses that for sending. Linux fixes this the same way:
     // treat it as 64. The descriptor is the library's copy in RAM.
-    // OUT (images) works with 64-byte packets. IN (keys) is kept as described:
-    // the deck really sends 512-byte packets, and a 64-byte limit made the
-    // first key report an error that stopped the port.
+    // The XL then shows no pictures, but its keys, brightness and colours work. IN (keys) is
+    // kept as described: the deck really sends 512-byte packets, and a 64-byte limit
+    // made the first key report an error that stopped the port.
     const bool isIn = ep->bEndpointAddress & 0x80;
-    if (!isIn && (ep->wMaxPacketSize & 0x7FF) > 64) {
+    if (!highSpeed && !isIn && (ep->wMaxPacketSize & 0x7FF) > 64) {
       logf("endpoint 0x%02x says %d-byte packets; using 64 (full speed)", ep->bEndpointAddress, ep->wMaxPacketSize & 0x7FF);
       ((usb_ep_desc_t *)ep)->wMaxPacketSize = 64;
     }
@@ -666,9 +750,10 @@ static bool openDevice(uint8_t addr) {
     usb_host_device_close(s_client, s_dev); s_dev = nullptr; s_epIn = s_epOut = 0;
     return false;
   }
-  { std::lock_guard<std::mutex> lk(infoMtx); s_model = m->name; s_pid = pid; s_serial = ""; s_fw = ""; }
-  logf("%s (pid %s) on address %d, interface %d, IN 0x%02x (%d B), OUT 0x%02x", m->name, pid, addr, s_ifc, s_epIn,
-       inEp ? inEp->wMaxPacketSize & 0x7FF : 0, s_epOut);
+  { std::lock_guard<std::mutex> lk(infoMtx); s_model = m->name; s_pid = pid; s_speed = highSpeed ? "high" : "full"; s_serial = ""; s_fw = ""; }
+  logf("%s (pid %s), %s-speed USB, interface %d, IN 0x%02x (%d B), OUT 0x%02x", m->name, pid, highSpeed ? "high" : "full",
+       s_ifc, s_epIn, inEp ? inEp->wMaxPacketSize & 0x7FF : 0, s_epOut);
+  if (!highSpeed) logf("no key pictures at this USB speed: the XL needs a high-speed port (ESP32-P4)");
 
   uint8_t buf[32];                   // (no deck reset: every key is drawn right away anyway)
   String serial, fw;
@@ -681,7 +766,9 @@ static bool openDevice(uint8_t addr) {
   { uint8_t r[64] = {}; if (control(0xA1, 0x01, 0x0100 | 0x01, r, sizeof(r))) processKeys(r, sizeof(r)); }
 
   s_ready = true; s_brightDirty = true;
-  s_inX->num_bytes = IN_SIZE;
+  // A read must be a whole number of packets, and hold the largest one the deck sends.
+  const int mps = inEp ? inEp->wMaxPacketSize & 0x7FF : 64;
+  s_inX->num_bytes = min((IN_SIZE + mps - 1) / mps * mps, IN_MAX);
   s_inX->device_handle = s_dev; s_inX->bEndpointAddress = s_epIn;
   s_inX->callback = inCb; s_inX->context = nullptr; s_inX->timeout_ms = 0;
   if (!s_pollKeys) {
@@ -699,7 +786,7 @@ static uint8_t s_rep[IMG_REPORT];
 
 static bool sendKey(int key, const Face &f) {
   const uint32_t t0 = millis();
-  const size_t len = keys::draw(f.text, f.bg, f.fg, true, s_jpg, sizeof(s_jpg), nullptr, f.fill, f.fillBg);
+  const size_t len = keys::draw(f.text, f.bg, f.fg, true, s_jpg, sizeof(s_jpg), nullptr, f.fill, f.fillBg, f.pin);
   if (!len) return false;
   s_lastJpg = len;
   for (size_t sent = 0, page = 0; sent < len; page++) {
@@ -731,7 +818,8 @@ static void onKey(int k) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
         if (s_presetHoldKey == j) { s_presetHoldKey = -1; s_presetHolding = false; }
-        if (!presets::playing(presetForKey(j))) presets::recall(presetForKey(j));
+        s_sceneKey = -1;
+        if (!presets::lit(presetForKey(j))) presets::recall(presetForKey(j));
         presets::toggle(n);
         return;
       }
@@ -739,14 +827,42 @@ static void onKey(int k) {
     // Any preset but Off: wait for release. A tap plays a scene alone, or adds a zone
     // to what's playing (takes it out if it's in); held 3 s saves what's playing into
     // it; let go in between = nothing. Off plays at once.
-    if (!con && n >= 2) { s_presetHoldKey = k; return; }
+    if (!con && n >= 2) {
+      if (!presets::isZone(n)) { s_sceneAt = millis(); s_sceneKey = k; }
+      s_presetHoldKey = k; return;
+    }
     presets::recall(n);                                             // ignored while the console is in control
   }
   else if (r == R_CHANNEL) channelTap(k);
-  else if (r == R_HOUSE) houseTap(k % COLS);
+  else if (const int sk = s_sceneKey; r == R_HOUSE && !con && sk >= 0 && (s_keysDown & (1u << sk))) {
+    // A scene's key held: Leave <-> as the light is now, in that scene only. Its key then
+    // neither saves nor plays; the lights themselves don't change.
+    if (s_presetHoldKey == sk) { s_presetHoldKey = -1; s_presetHolding = false; }
+    s_sceneAt = millis() - HOLD_SHOW_MS;                       // show it at once
+    house::deckLook(presetForKey(sk), k % COLS, presets::grandMaster() ? 100 : presets::master());
+    presets::lookChanged();
+  }
+  else if (r == R_HOUSE) {                                     // on/off when let go; held: pin (deck task)
+    const int was = s_houseHoldKey;
+    if (was >= 0) houseTap(was % COLS);                        // two at once: the first one is a tap
+    s_houseHoldAt = millis(); s_houseHoldKey = k;
+  }
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
     const int other = keyOf(s_page, r == R_LIGHTS_DOWN ? R_LIGHTS_UP : R_LIGHTS_DOWN);
-    if (con) {}
+    // A zone's or the house dimmers' key held down: Lights -/+ changes that one only (both
+    // together: back to as it was), if it's lit. With a scene's or a switch's key held they do
+    // nothing. The held key then neither saves, pins, recalls nor switches.
+    int held = -1;
+    for (int j = 0; j < KEYS && !con && held < 0; j++)
+      if ((s_keysDown & (1u << j)) && ((roleOf(j) == R_PRESET && presetForKey(j) >= 2) || roleOf(j) == R_HOUSE)) held = j;
+    if (held >= 0) {
+      const int dir = other >= 0 && (s_keysDown & (1u << other)) ? 0 : r == R_LIGHTS_UP ? 1 : -1;
+      if (s_presetHoldKey == held) { s_presetHoldKey = -1; s_presetHolding = false; }
+      if (s_houseHoldKey == held) s_houseHoldKey = -1;
+      if (roleOf(held) == R_HOUSE) house::deckTrim(held % COLS, dir, presets::masterStepPct());
+      else if (const int n = presetForKey(held); presets::isZone(n) && presets::lit(n)) { s_trimKey = held; presets::trim(n, dir); }
+    }
+    else if (con) {}
     else if (other >= 0 && (s_keysDown & (1u << other))) presets::masterReset();   // both together: 100 %
     else presets::masterStep(r == R_LIGHTS_UP ? 1 : -1);
   }
@@ -756,7 +872,7 @@ static void onKey(int k) {
     if (auth::approvalPending()) auth::approve("on the deck");
     else s_addrUntil = millis() + 6000;
   }
-  else if (r == R_PAGE) togglePage();
+  else if (r == R_PAGE) { s_presetHoldKey = -1; s_presetHolding = false; s_sceneKey = -1; togglePage(); }   // a held key isn't that preset on the other page
   else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
   else if (r == R_HOUSE_OFF) house::allOff();
   else if (r == R_REVERT) { if (!con) presets::revert(); }
@@ -828,8 +944,10 @@ static void deckTask(void *) {
     const bool lockDown = lockK >= 0 && (s_keysDown & (1u << lockK));              // Lock is on page 1
     const bool statusDown = statusK >= 0 && (s_keysDown & (1u << statusK));
     if (lockDown && !statusDown) {
-      if (!lockAt) { lockAt = millis(); lockDone = false; }
-      else if (!lockDone && millis() - lockAt >= 2000) { setLocked(!s_locked, "on the deck"); lockDone = true; }
+      if (!lockAt) { lockAt = millis(); lockDone = false; s_lockStart = lockAt; }
+      else if (!lockDone && millis() - lockAt >= LOCK_HOLD_MS) {
+        setLocked(!s_locked, "on the deck"); lockDone = true; s_lockedAt = millis();
+      }
     } else lockAt = 0;
     s_lockHolding = lockAt && !lockDone;
 
@@ -861,6 +979,19 @@ static void deckTask(void *) {
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
+    { const int sk = s_sceneKey; if (sk >= 0 && !(s_keysDown & (1u << sk))) s_sceneKey = -1; }
+    { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
+
+    // A house light key: see PIN_HOLD_MS. Let go in between = nothing.
+    if (const int hh = s_houseHoldKey; hh >= 0) {
+      const uint32_t held = millis() - s_houseHoldAt;
+      const bool down = s_keysDown & (1u << hh);
+      if (!down || held >= PIN_HOLD_MS) {
+        s_houseHoldKey = -1;
+        if (down) { if (!s_locked) housePin(hh % COLS); }
+        else if (held < PIN_SHOW_MS + 50) houseTap(hh % COLS);
+      }
+    }
 
     // Polling: ask for the key report over the control channel (HID GET_REPORT, input).
     static uint32_t pollAt = 0;
@@ -874,7 +1005,7 @@ static void deckTask(void *) {
     }
 
     if (blinkPhase < 0 && s_brightDirty.exchange(false)) {
-      uint8_t b[32] = { 0x03, 0x08, (uint8_t)s_bright };
+      uint8_t b[32] = { 0x03, 0x08, backlight(s_bright) };
       if (!setFeature(b, 32)) { s_errors++; s_brightDirty = true; }
     }
 
@@ -886,7 +1017,7 @@ static void deckTask(void *) {
     if (blinkPhase >= 0 && (!phaseAt || millis() - phaseAt >= BLINK_MS)) {
       if (phaseAt && ++blinkPhase >= presets::blinks() * 2) { blinkPhase = -1; s_brightDirty = true; }
       else {
-        uint8_t b[32] = { 0x03, 0x08, (uint8_t)(blinkPhase % 2 == 0 ? 0 : (int)s_bright) };
+        uint8_t b[32] = { 0x03, 0x08, (uint8_t)(blinkPhase % 2 == 0 ? 0 : backlight(s_bright)) };
         setFeature(b, 32);
         phaseAt = millis();
       }
@@ -912,7 +1043,7 @@ void begin() {
   s_events  = xQueueCreate(16, sizeof(Event));
   s_outDone = xSemaphoreCreateBinary();
   s_ctlDone = xSemaphoreCreateBinary();
-  if (usb_host_transfer_alloc(IN_SIZE, 0, &s_inX) != ESP_OK ||
+  if (usb_host_transfer_alloc(IN_MAX, 0, &s_inX) != ESP_OK ||
       usb_host_transfer_alloc(IMG_REPORT, 0, &s_outX) != ESP_OK ||
       usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + IMG_REPORT, 0, &s_ctlX) != ESP_OK) {
     setInfo(State::Error, "Out of memory for USB"); return;
@@ -939,7 +1070,7 @@ String json() {
   j += ",\"fullMs\":" + String((unsigned long)s_fullMs) + ",\"jpg\":" + String((unsigned long)s_lastJpg);
   j += ",\"err\":" + String((unsigned long)s_errors) + ",\"poll\":" + String(s_pollKeys ? "true" : "false");
   std::lock_guard<std::mutex> lk(infoMtx);
-  jsonStr(j, "model", s_model); jsonStr(j, "pid", s_pid);
+  jsonStr(j, "model", s_model); jsonStr(j, "pid", s_pid); jsonStr(j, "speed", s_speed);
   jsonStr(j, "serial", s_serial); jsonStr(j, "fw", s_fw); jsonStr(j, "msg", s_msg);
   j += ",\"log\":[";
   char lines[LOG_LINES][LOG_LEN]; int next;

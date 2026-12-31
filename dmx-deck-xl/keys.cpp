@@ -1,11 +1,10 @@
 // ESP32-DMX-Deck-XL — deck key images
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Fonts: GNU FreeFont (FreeSansBold) as converted by Adafruit GFX, GPLv3 with
+// Fonts: GNU FreeFont (FreeSans) as converted by Adafruit GFX, GPLv3 with
 // the font exception.
 #include "keys.h"
 #include <Adafruit_GFX.h>
-#include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSans12pt7b.h>
 #include <JPEGENC.h>
 #include <mutex>
@@ -20,12 +19,10 @@ int  corner() { return s_corner; }
 static constexpr int MARGIN = 4;                 // keep text off the rounded key edge
 static constexpr int MAXW = SIZE - 2 * MARGIN;
 
-struct FontStep { const GFXfont *font; int ascent, lineH, maxLines; };
-static const FontStep STEPS[] = {
-  // One size on every key (12 pt: three lines fit, as "Master / - / 100%" needs).
-  { &FreeSansBold12pt7b, 17, 23, 3 },
-  { &FreeSans12pt7b,     17, 23, 3 },   // not bold: a little narrower, for words like "Console"
-};
+// One font and size on every key: 12 pt, so three lines fit ("Master / - / 100%"). Not bold:
+// sharper on the XL, and narrower.
+static const GFXfont *const FONT = &FreeSans12pt7b;
+static constexpr int ASCENT = 17, LINE_H = 23, MAX_LINES = 3;
 
 static std::mutex   mtx;
 static GFXcanvas16 *s_canvas = nullptr;
@@ -41,31 +38,36 @@ static int textWidth(const String &s) {
   return w;
 }
 
-// Greedy word wrap. Returns false if a word is too wide or there are too many lines.
+// Greedy word wrap at spaces, and after hyphens ("dmx-deck" can break as
+// "dmx-" / "deck"). Returns false if a word is too wide or there are too many lines.
 static bool wrapWords(const String &text, int maxLines, String *lines, int &n) {
   n = 0;
   String cur;
-  int from = 0;
-  while (from <= (int)text.length()) {
-    int sp = text.indexOf(' ', from);
-    String word = text.substring(from, sp < 0 ? text.length() : sp);
-    from = sp < 0 ? text.length() + 1 : sp + 1;
-    if (word.isEmpty()) continue;
+  bool curEndsHyphen = false;                     // join the next piece without a space
+  size_t from = 0;
+  while (from < text.length()) {
+    size_t end = from;                            // the piece runs to a space or past a hyphen
+    while (end < text.length() && text[end] != ' ' && !(text[end] == '-' && end > from)) end++;
+    const bool hyphen = end < text.length() && text[end] == '-';
+    String word = text.substring(from, hyphen ? end + 1 : end);
+    from = hyphen ? end + 1 : end + 1;
+    if (word.isEmpty() || word == " ") continue;
     if (textWidth(word) > MAXW) return false;
-    String trial = cur.length() ? cur + " " + word : word;
-    if (textWidth(trial) <= MAXW) { cur = trial; continue; }
+    String trial = cur.length() ? cur + (curEndsHyphen ? "" : " ") + word : word;
+    if (textWidth(trial) <= MAXW) { cur = trial; curEndsHyphen = hyphen; continue; }
     if (n == maxLines) return false;
-    lines[n++] = cur; cur = word;
+    lines[n++] = cur; cur = word; curEndsHyphen = hyphen;
   }
   if (cur.length()) { if (n == maxLines) return false; lines[n++] = cur; }
   return true;
 }
 
-// Last resort: break anywhere (very long single words).
+// Last resort: break anywhere (very long single words); '\n' still starts a line.
 static void wrapChars(const String &text, int maxLines, String *lines, int &n) {
   n = 0;
   String cur;
   for (size_t i = 0; i < text.length() && n < maxLines; i++) {
+    if (text[i] == '\n') { if (cur.length()) lines[n++] = cur; cur = ""; continue; }
     String trial = cur + text[i];
     if (textWidth(trial) > MAXW && cur.length()) { lines[n++] = cur; cur = String(text[i]); }
     else cur = trial;
@@ -98,7 +100,7 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 }
 
 size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t *out, size_t cap, uint32_t *micros,
-            uint8_t fill, uint32_t fillRgb) {
+            uint8_t fill, uint32_t fillRgb, bool pin) {
   std::lock_guard<std::mutex> lk(mtx);
   const uint32_t t0 = micros ? (uint32_t)esp_timer_get_time() : 0;
   if (!s_canvas) s_canvas = new GFXcanvas16(SIZE, SIZE);
@@ -122,30 +124,34 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
         if (!tile || p != black) p = fc;          // keep a rounded tile's corners dark
       }
   }
+  const uint16_t frame = rgb565(0x4DB2FF);
+  if (pin) {                                      // behind the text, which can reach the edge
+    const int r = s_corner > 0 ? (s_corner * 4 + 1) / 3 : 0;
+    s_canvas->fillRoundRect(3, 3, SIZE - 6, SIZE - 6, r, frame);
+    s_canvas->fillRoundRect(7, 7, SIZE - 14, SIZE - 14, max(0, r - 4), bg);
+  }
   s_canvas->setTextColor(fg);
   s_canvas->setTextWrap(false);
 
   String t(text); t.trim();
   const bool explicitLines = t.indexOf('\n') >= 0;
-  String lines[3];
+  String lines[MAX_LINES];
   int n = 0;
-  const FontStep *step = nullptr;
-  for (const FontStep &fs : STEPS) {
-    s_canvas->setFont(fs.font);
-    if (explicitLines ? splitLines(t, fs.maxLines, lines, n) : wrapWords(t, fs.maxLines, lines, n)) { step = &fs; break; }
-  }
-  if (!step) {                                    // nothing fits by words
-    step = &STEPS[0];
-    s_canvas->setFont(step->font);
-    wrapChars(t, step->maxLines, lines, n);
-  }
+  s_canvas->setFont(FONT);
+  if (!(explicitLines ? splitLines(t, MAX_LINES, lines, n) : wrapWords(t, MAX_LINES, lines, n)))
+    wrapChars(t, MAX_LINES, lines, n);            // doesn't fit by words
 
-  int y = (SIZE - n * step->lineH) / 2 + step->ascent;
-  for (int i = 0; i < n; i++, y += step->lineH) {
+  int y = (SIZE - n * LINE_H) / 2 + ASCENT;
+  for (int i = 0; i < n; i++, y += LINE_H) {
     int16_t x1, y1; uint16_t w, h;
     s_canvas->getTextBounds(lines[i].c_str(), 0, 0, &x1, &y1, &w, &h);
     s_canvas->setCursor((SIZE - (int)w) / 2 - x1, y);
     s_canvas->print(lines[i]);
+  }
+
+  if (pin) {                                      // in the corner, clear of three lines of text
+    s_canvas->fillCircle(86, 10, 7, rgb565(0x0B1420));
+    s_canvas->fillRect(84, 4, 5, 6, frame); s_canvas->fillRect(82, 10, 9, 2, frame); s_canvas->fillRect(86, 12, 1, 4, frame);
   }
 
   if (flip) {                                     // rotate 180°: reverse the pixel order

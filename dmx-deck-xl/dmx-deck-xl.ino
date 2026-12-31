@@ -96,16 +96,19 @@
 //      double blink = setup hotspot.
 
 #include <Arduino.h>
-#include "net.h"
-#include "web.h"
-#include "ota.h"
-#include "settings.h"
-#include "auth.h"
+#include "board.h"
 #include "app_config.h"
+#include "web.h"
+#include "settings.h"
+#include "users.h"
+#include "memwatch.h"
+#include "src/webui/webui.h"   // shared network, sign-in, updates and pages (esp-webui-core)
+#include "src/webui/net.h"
 #include "dmx.h"
 #include "presets.h"
 #include "deck.h"
 #include "house.h"
+#include "wifichip.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -141,20 +144,19 @@ void setup() {
 
   settings::begin();
   dmx::begin();                   // first: output off, line released
-  ota::begin();
-  auth::begin();
+  users::begin();                 // the operator account
   presets::begin();
   deck::begin();                  // ESP32-S3: Stream Deck over USB host
-  net::begin();
-  web::begin();
+  webui::begin();                 // firmware-update checks, sign-in, network
+  web::begin();                   // the Deck's own pages and APIs
+  webui::start();                 // the shared pages and APIs, then the server
   house::begin();                 // house lights: MQTT broker for the wall dimmers/switches
 }
 
 void loop() {
-  net::loop();
-  ota::loop(web::started());
-  auth::loop();
+  if (!wifichip::writing()) webui::loop();   // no Wi-Fi calls while its chip is being written
   web::loop();
+  memwatch::loop(web::livePages());
   presets::loop();
   house::loop();
   updateLed();
@@ -171,9 +173,12 @@ void loop() {
   static uint32_t lastBeat = 0;
   if (millis() - lastBeat >= 30000) {
     lastBeat = millis();
-    Serial.printf("[%7.1fs] status: %s, %s, heap %lu KB\r\n", millis() / 1000.0,
+    // Open live pages too: a page that stops reading (a phone asleep) used to queue
+    // updates until memory ran out.
+    Serial.printf("[%7.1fs] status: %s, %s, heap %lu KB (low %lu KB), %d live page(s)\r\n", millis() / 1000.0,
                   net::modeName(), net::ip().toString().c_str(),
-                  (unsigned long)(ESP.getFreeHeap() / 1024));
+                  (unsigned long)(webui::memFree() / 1024), (unsigned long)(webui::memLowest() / 1024),
+                  web::livePages());
   }
   delay(2);
 }

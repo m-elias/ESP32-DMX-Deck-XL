@@ -4,6 +4,6 @@
 
 namespace web {
 void begin();
-bool started();
+int  livePages();  // open Lights / Diagnostics pages (web socket connections)
 void loop();      // runs a factory reset requested from the web page
 }

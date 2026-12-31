@@ -13,20 +13,19 @@
 // to 100% on a preset change.
 #pragma once
 #include <Arduino.h>
-#include "auth.h"
+#include "src/webui/auth.h"
 
 namespace presets {
 
 constexpr int COUNT    = 17;
 constexpr int CHANNELS = 48;           // most channels (array size); channels() is how many are used
 constexpr int CHANNELS_DEFAULT = 16;
-constexpr int PRESET_NAME_MAX = 14;      // fits 2 lines on a 96 px deck key
+constexpr int PRESET_NAME_MAX = 24;      // three lines on a 96 px deck key, when its words fit them
 constexpr int CHNAME_MAX = 12;
 constexpr uint16_t FADE_DEFAULT = 0xFFFF;   // preset uses the default fade time
 // Levels are stored past full (up to 400 %, 1020) so brightening a preset and
 // saving it keeps its balance; the output itself stops at 255.
 constexpr uint16_t LEVEL_MAX = 1020;
-constexpr uint16_t GRAND_ON = 25;          // grand master: saved levels above this (10 %) play at full
 constexpr int MASTER_MAX = 400;             // Brighter can go to 400 %
 
 struct Preset {
@@ -56,12 +55,15 @@ void saveFromStage(int n, const char *where);
 // Undo: the version of a preset from before its last save (one level).
 int    undoPreset();              // 0 = nothing to undo
 String undo(auth::Role role, const char *where);
+int scaleToFull();                // each preset's brightest channel to 100 % (keeps its balance); returns how many changed
 // Deck: holding the just-saved key again within 30 s with nothing changed undoes.
 bool   undoByHold(int n);
 bool   undoReady(int n);          // holding preset n now would undo (for the key text)
 // A live fader on the web page (channel index 0..channels()-1, output level 0-255).
-void liveSet(int i, uint8_t v);
+void liveSet(int i, uint8_t v, bool atMaster = false);
+void channelToggle(int i);        // a light's own key: on at the master's brightness, or off
 bool manual();                    // the stage was changed by hand since the last recall
+void markManual();                // a light the playing preset sets was changed by hand (house lights)
 bool atMax();                     // Brighter can't go further (every lit channel is at full)
 bool grandMaster();               // Lights -/+ stays across presets
 void masterReset();               // back to 100 % (both Lights keys together)
@@ -70,8 +72,16 @@ int  active();                    // last recalled or added preset (leads a comb
 void toggle(int n);               // add n to what's playing, or take it out (Off: plays alone)
 void zonesOff();                  // take every zone out of what's playing (only zones: Off)
 bool anyZonePlaying();
+bool lit(int n);                  // its key is lit: playing, or a zone the playing scene was saved with
+uint32_t playingZones();          // bit n = zone n lit
+uint32_t zonesOf(int n);          // the zones scene n was saved with
+void setZonesOf(int n, uint32_t zones);
 void revert();                    // drop changes made by hand: what's playing, as saved
 bool playing(int n);              // n is part of what's playing
+bool blank(int n);                // never saved, or nothing in it: saving into it takes in any house light
+void lookChanged();               // a preset's house lights were changed on the deck
+void trim(int n, int dir);        // Lights -/+ for playing preset n only (dir -1/+1 by the Lights step; 0 = as saved)
+int  trimOf(int n);               // its trim in % (100 = as saved)
 bool combined();                  // more than one preset playing
 uint32_t combo();                 // bit n = preset n playing
 void setActive(int n);            // e.g. a preset saved while previewed on stage
@@ -117,7 +127,8 @@ String saveConsoleSettings(int handback, int blinks, int powerOn = -1);
 int  powerOnMode();
 void loop();                      // call from loop(): saves master when it settles
 
-String json(auth::Role role);
+String json(auth::Role role, bool withPresets = true);
+bool   jsonPart(auth::Role role, int part, String &out);   // the same in pieces (web.cpp streams it)
 String rawJson();                 // stage before the output cap, for "Update from stage"     // preset list for the web page
 String settingsJson();            // first channel, names, default fade
 

@@ -1,7 +1,10 @@
 // ESP32-DMX-Deck-XL — house lights over MQTT (see house.h)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "house.h"
-#include "net.h"            // jsonEscape
+#include "memwatch.h"
+#include "src/webui/webui.h"
+#include "src/webui/eth.h"
+#include "src/webui/net.h"            // jsonEscape
 #include "presets.h"
 #include <Preferences.h>
 #include <PicoMQTT.h>
@@ -42,8 +45,17 @@ static Fade s_fade[LIGHTS];
 // Dimmers the active preset turned on: their level at master 100 %.
 static int     s_activeLook = 0;
 static bool    s_scaled[LIGHTS];
+static bool    s_ctrl[LIGHTS];      // the playing preset(s) set this light (not Leave)
 static float   s_base[LIGHTS];
 static int     s_master = 100;
+// Changed with its key + Lights -/+: the level (at master 100 %) from before that; 0 = not changed.
+static float   s_was[LIGHTS];
+static uint8_t atFull(int level) { return (uint8_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1, 255); }
+// Pinned (deck: hold the light's key 2 s): recalling a preset, Off included, leaves it as it
+// is, and saving a preset keeps what it has for it. Its own key, "House off", Lights -/+ and the
+// page still work it. Not stored: a restart clears the pins.
+static bool    s_pin[LIGHTS];
+constexpr int KEY_ON_MIN = 26;       // the deck key turns a dimmer on at 10 % or more, so it's seen to work
 
 static void logf(const char *fmt, ...) {
   char buf[160];
@@ -132,6 +144,31 @@ static int slotForTopic(const char *topic, const char **rest) {
   return -1;
 }
 
+// What the deck last told each light, to notice a change made at the light itself
+// (wall switch, Kasa app, ESPHome page) while a preset that sets it is playing.
+static constexpr uint32_t SETTLE_MS = 3000;   // reports this soon after a command can be old news
+static bool     s_cmdKnown[LIGHTS];
+static bool     s_cmdOn[LIGHTS];
+static uint8_t  s_cmdLevel[LIGHTS];
+static uint32_t s_cmdAt[LIGHTS];
+static void commanded(int s, bool on, uint8_t level) {
+  s_cmdKnown[s] = true; s_cmdOn[s] = on; s_cmdLevel[s] = level; s_cmdAt[s] = millis();
+}
+// After a light reports its state (mtx held).
+static void checkHand(int s) {
+  if ((!s_ctrl[s] && !s_scaled[s]) || !s_cmdKnown[s] || s_fade[s].active || s_want[s].pending) return;
+  if (millis() - s_cmdAt[s] < SETTLE_MS) return;
+  const Live &l = s_live[s];
+  const bool dim = s_dev[s].type == Dimmer;
+  if (l.on == s_cmdOn[s] && !(dim && l.on && abs((int)l.level - (int)s_cmdLevel[s]) > 4)) return;
+  commanded(s, l.on, l.level);                 // the new state is the one to compare with now
+  if (dim && s_scaled[s])                       // Lights -/+ and saving start from it
+    s_base[s] = l.on ? (s_master > 0 ? l.level * 100.0f / s_master : l.level) : 0;
+  if (!s_ctrl[s]) return;                       // not the preset's: nothing was changed in it
+  logf("%s changed at the light (%s)", s_dev[s].name, l.on ? (dim ? (String(lroundf(l.level / 2.55f)) + " %").c_str() : "on") : "off");
+  presets::markManual();
+}
+
 static void onMessage(char *topic, char *payload) {
   std::lock_guard<std::mutex> lk(mtx);
   const char *rest;
@@ -148,7 +185,8 @@ static void onMessage(char *topic, char *payload) {
   } else if (s_dev[s].type == Switch && !strcmp(rest, "switch/switch/state")) {
     l.online = true;
     l.on = !strcmp(payload, "ON");
-  }
+  } else return;
+  checkHand(s);
 }
 
 // ---- storage ----
@@ -213,14 +251,18 @@ static void kasaDiscover() {
   }
   if (!n) logf("Kasa discovery: no switch answered");
 }
-constexpr uint32_t KASA_POLL_MS = 2000;     // each switch is asked its state this often
+// Each switch is asked its state this often (commands go out at once). Each check is a
+// new connection and about 10 KB of memory for a moment on a board without extra memory,
+// so with several switches the checks are spread out evenly, never back to back.
+constexpr uint32_t KASA_POLL_MS = 5000;
+constexpr uint32_t KASA_GAP_MS  = 300;       // at least this between two checks
 
 static void kasaTask(void *) {
   uint32_t lastPoll[LIGHTS] = {0};
-  uint32_t lastDiscover = 0; bool discovered = false;
+  uint32_t lastDiscover = 0, lastCheck = 0; bool discovered = false;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(50));
-    if (!s_on || !s_kasaSet || !WiFi.isConnected()) continue;
+    if (!s_on || !s_kasaSet || !(eth::hasIp() || WiFi.isConnected())) continue;
     // Find switches entered by MAC: at start, every 5 min, and every 30 s while one is
     // missing or not answering.
     {
@@ -245,12 +287,15 @@ static void kasaTask(void *) {
     {
       std::lock_guard<std::mutex> lk(mtx);
       memcpy(auth, s_kasaAuth, 32);
-      uint32_t oldest = 0;
+      uint32_t oldest = 0; int n = 0;
+      for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type == Kasa) n++;
+      // Spread: with n switches, one check every KASA_POLL_MS / n (at least KASA_GAP_MS).
+      const bool checkDue = millis() - lastCheck >= max(KASA_GAP_MS, n ? KASA_POLL_MS / n : KASA_POLL_MS);
       for (int s = 0; s < LIGHTS; s++) {
         if (s_dev[s].type != Kasa) continue;
         if (s_want[s].pending) { slot = s; cmd = true; wantOn = s_want[s].on; s_want[s].pending = false; break; }
         const uint32_t age = millis() - lastPoll[s];
-        if (age >= KASA_POLL_MS && age >= oldest) { oldest = age; slot = s; }
+        if (checkDue && age >= KASA_POLL_MS && age >= oldest) { oldest = age; slot = s; }
       }
       if (slot >= 0) {
         host = s_dev[slot].node;
@@ -264,11 +309,15 @@ static void kasaTask(void *) {
       if (s_live[slot].online) { s_live[slot].online = false; logf("%s offline (not found on the network)", s_dev[slot].name); }
       continue;
     }
+    if (!cmd) lastCheck = millis();
     kasa::Conn &c = s_kconn[slot];
     if (c.host != host) { c = kasa::Conn(); c.host = host; }
     String err; bool ok, on = wantOn;
+    memwatch::mark(memwatch::Kasa);
+    const uint32_t lowBefore = webui::memLowest(), t0 = millis();
     if (cmd) ok = kasa::setOn(c, auth, wantOn, err);
     else ok = kasa::getOn(c, auth, on, err);
+    memwatch::after(memwatch::Kasa, lowBefore, t0);
     lastPoll[slot] = millis();
     std::lock_guard<std::mutex> lk(mtx);
     if (s_dev[slot].type != Kasa) continue;                              // list changed meanwhile
@@ -276,6 +325,7 @@ static void kasaTask(void *) {
     if (ok) {
       if (!l.online) logf("%s connected (Kasa %s)", s_dev[slot].name, host.c_str());
       s_kfail[slot] = 0; l.online = true; l.on = on;
+      if (!cmd) checkHand(slot);
     } else if (++s_kfail[slot] >= 2 && l.online) {       // one miss can be Wi-Fi; two = offline
       l.online = false;
       logf("%s offline (Kasa %s: %s)", s_dev[slot].name, host.c_str(), err.c_str());
@@ -303,6 +353,7 @@ void begin() {
 // ---- sending ----
 static void send(int s, const Want &w) {
   const String t = base(s) + "command";
+  memwatch::mark(memwatch::Mqtt);
   if (s_dev[s].type == Switch) { s_broker->publish(t, String(w.on ? "ON" : "OFF")); return; }
   String j;
   if (!w.on || !w.level) j = "{\"state\":\"OFF\"";
@@ -312,13 +363,18 @@ static void send(int s, const Want &w) {
 
 void loop() {}
 
+// A firmware update writes to flash, which stalls this task for a few hundred ms at a
+// time: expected then, so not logged (it filled the log during every update).
+static volatile bool s_updating = false;
+void setUpdating(bool on) { s_updating = on; }
+
 static void loopOnce() {
   static uint32_t lastLoop = 0;
   const uint32_t t0 = millis();
-  if (lastLoop && t0 - lastLoop > 300) logf("house task held up for %lu ms", (unsigned long)(t0 - lastLoop));
+  if (lastLoop && t0 - lastLoop > 300 && !s_updating) logf("house task held up for %lu ms", (unsigned long)(t0 - lastLoop));
   s_broker->loop();
   const uint32_t t1 = millis();
-  if (t1 - t0 > 300) logf("broker busy for %lu ms", (unsigned long)(t1 - t0));
+  if (t1 - t0 > 300 && !s_updating) logf("broker busy for %lu ms", (unsigned long)(t1 - t0));
   lastLoop = t1;
   Want todo[LIGHTS]; bool any = false;
   {
@@ -330,7 +386,7 @@ static void loopOnce() {
         const uint32_t el = now - f.start;
         const bool done = el >= f.dur;
         const int lv = done ? f.to : f.from + ((int)f.to - f.from) * (int)el / (int)f.dur;
-        f.last = now;
+        f.last = now; s_cmdAt[s] = now;
         if (done) f.active = false;
         s_want[s].pending = true; s_want[s].level = (uint8_t)lv;
         s_want[s].on = lv > 0 || !done;                 // stays on until the fade down ends
@@ -348,7 +404,8 @@ static void loopOnce() {
 // Queue a command for a connected light (mtx held). A light that isn't
 // connected is skipped: a stale command arriving later would surprise people.
 static void want(int s, bool on, int level, uint16_t transDs) {
-  if (!s_on || !s_dev[s].type || !s_live[s].online) return;
+  if (!s_on || !s_dev[s].type) return;
+  if (!s_live[s].online) { s_cmdKnown[s] = false; return; }
   s_fade[s].active = false;
   if (s_dev[s].type == Dimmer && transDs > 0) {            // faded from loop()
     const int to = on ? constrain(level, 0, 255) : 0;
@@ -356,6 +413,7 @@ static void want(int s, bool on, int level, uint16_t transDs) {
     if (from != to) {
       Fade &f = s_fade[s];
       f.active = true; f.from = from; f.to = to; f.start = millis(); f.dur = transDs * 100UL; f.last = 0;
+      commanded(s, to > 0, (uint8_t)to);
       return;                                   // the page follows what the dimmer reports
     }
   }
@@ -364,6 +422,7 @@ static void want(int s, bool on, int level, uint16_t transDs) {
   w.level = (uint8_t)constrain(level, 0, 255); w.transDs = transDs;
   // Show it straight away; the light's own report follows.
   s_live[s].on = w.on; if (s_dev[s].type == Dimmer && w.on) s_live[s].level = w.level;
+  commanded(s, w.on, w.level);
 }
 
 int stepMs() { return s_stepMs; }
@@ -416,6 +475,9 @@ void set(int slot, int value) {
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_dev[slot].type) return;
   want(slot, value > 0, value, 0);
+  s_was[slot] = 0;
+  // Changing a light the playing preset sets: the preset key shows it was changed by hand.
+  if (s_ctrl[slot]) presets::markManual();
   // A dimmer the preset is scaling: this is its new level at the current master.
   if (s_dev[slot].type == Dimmer && s_scaled[slot])
     s_base[slot] = s_master > 0 ? value * 100.0f / s_master : value;
@@ -454,7 +516,7 @@ DeckKey deckKey(int i) {
   }
   for (int j = 0; j < n; j++) {
     const Live &l = s_live[sl[j]];
-    k.online |= l.online;
+    k.online |= l.online; k.pinned |= s_pin[sl[j]];
     if (l.on) { k.on = true; if (k.dimmers) k.level = max(k.level, l.level); }
   }
   return k;
@@ -469,11 +531,65 @@ void deckTap(int i) {
   for (int j = 0; j < n; j++) anyOn |= s_live[sl[j]].on;
   for (int j = 0; j < n; j++) {
     const int s = sl[j];
-    const int v = anyOn ? 0 : (s_dev[s].type == Dimmer ? (s_live[s].level ? s_live[s].level : 255) : 1);
-    want(s, v > 0, v, 0);
-    if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = s_master > 0 ? v * 100.0f / s_master : v;
+    if (s_dev[s].type != Dimmer) { want(s, !anyOn, !anyOn, 0); continue; }
+    if (anyOn) { want(s, false, 0, 0); if (s_scaled[s]) s_base[s] = 0; continue; }
+    // On at the current brightness, like a zone (not its last level); from now on Lights -/+ dims it, whether
+    // or not the playing preset set it (the deck has no other way to).
+    s_scaled[s] = true; s_base[s] = 255; s_was[s] = 0;
+    want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
+}
+
+// Its key held and Lights -/+ pressed: only this key's dimmers, up to full whatever the master is.
+void deckTrim(int i, int dir, int step) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  for (int j = 0; j < n; j++) {
+    const int s = sl[j];
+    if (s_dev[s].type != Dimmer) continue;
+    // Where it is, or is going: its own report is late while it's being changed.
+    const bool sent = s_cmdKnown[s] && (s_fade[s].active || millis() - s_cmdAt[s] < SETTLE_MS);
+    if (!s_live[s].online || !(sent ? s_cmdOn[s] : s_live[s].on)) continue;      // off: nothing to change
+    const int now = max(1L, lroundf((sent ? s_cmdLevel[s] : s_live[s].level) / 2.55f));
+    if (!s_scaled[s]) { s_scaled[s] = true; s_base[s] = s_master > 0 ? now * 255.0f / s_master : now * 2.55f; }
+    float base;
+    if (dir) {
+      if (!s_was[s]) s_was[s] = s_base[s];
+      const float v = constrain(now < step && dir > 0 ? step : now + dir * step, 1, 100) * 2.55f;
+      base = s_master > 0 ? v * 100.0f / s_master : v;
+    } else { if (!s_was[s]) continue; base = s_was[s]; s_was[s] = 0; }
+    s_base[s] = base;
+    const int out = constrain(lroundf(s_master > 0 ? base * s_master / 100.0f : base), 1, 255);
+    want(s, true, out, 0);
+    if (s_ctrl[s]) presets::markManual();
+    logf("deck: %s alone to %ld %%", s_dev[s].name, lroundf(out / 2.55f));
+  }
+}
+
+// The key held: pin its light(s), or let them go again.
+void deckPin(int i) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  if (!n) return;
+  bool any = false;
+  for (int j = 0; j < n; j++) any |= s_pin[sl[j]];
+  for (int j = 0; j < n; j++) { s_pin[sl[j]] = !any; if (!any) s_ctrl[sl[j]] = false; }
+  logf("deck: %s %s", s_dev[sl[0]].name, any ? "unpinned: presets set it again" : "pinned: presets leave it alone");
+}
+
+// A light that isn't pinned is on (or going on): Off's key isn't green then. Just after a
+// command the light's own report is still the old one, so the command counts.
+bool unpinnedOn() {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return false;
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type || s_pin[s] || !s_live[s].online) continue;
+    if (s_cmdKnown[s] && millis() - s_cmdAt[s] < SETTLE_MS ? s_cmdOn[s] : s_live[s].on) return true;
+  }
+  return false;
 }
 
 bool anyOn() {
@@ -581,7 +697,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
-    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_kip[s] = "";
+    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_pin[s] = false; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
@@ -612,7 +728,11 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
 }
 
 // ---- presets ----
-const Look &look(int n) { return s_look[constrain(n, 1, presets::COUNT) - 1]; }
+// What preset n does with the house lights. A zone leaves them alone, whatever was stored for it.
+const Look &look(int n) {
+  static const Look none = {};
+  return presets::isZone(n) ? none : s_look[constrain(n, 1, presets::COUNT) - 1];
+}
 
 String lookJson(int n) {
   std::lock_guard<std::mutex> lk(mtx);
@@ -640,7 +760,7 @@ String saveLook(int n, const String &csv) {
   }
   std::lock_guard<std::mutex> lk(mtx);
   for (int s = 0; s < LIGHTS; s++) {
-    if (!s_dev[s].type) { nl.mode[s] = Leave; nl.level[s] = 0; }
+    if (!s_dev[s].type || presets::isZone(n)) { nl.mode[s] = Leave; nl.level[s] = 0; }
     if (onOff(s_dev[s].type) || nl.mode[s] != On) nl.level[s] = 0;
     else if (!nl.level[s]) nl.level[s] = 255;
   }
@@ -654,7 +774,7 @@ static Look merged(uint32_t mask) {
   Look m = {};
   for (int n = 1; n <= presets::COUNT; n++) {
     if (!(mask & (1u << n))) continue;
-    const Look &l = s_look[n - 1];
+    const Look &l = look(n);
     for (int s = 0; s < LIGHTS; s++) {
       if (l.mode[s] == On) { if (m.mode[s] != On) m.level[s] = 0; m.mode[s] = On; m.level[s] = max(m.level[s], l.level[s]); }
       else if (l.mode[s] == Off && m.mode[s] == Leave) m.mode[s] = Off;
@@ -662,19 +782,24 @@ static Look merged(uint32_t mask) {
   }
   return m;
 }
+static void scaleNow(int s, uint16_t fadeDs = 0) {
+  if (s_scaled[s] && s_dev[s].type == Dimmer) want(s, true, (int)min(255L, lroundf(s_base[s] * s_master / 100.0f)), min<uint16_t>(fadeDs, 600));
+}
+// The brightness goes back to 100 % with a recall (not with a grand master): a light the recall
+// doesn't set stays at its level, and still follows Lights -/+.
+static void keepLevel(int s, int was) {
+  if (s_scaled[s] && !presets::grandMaster()) s_base[s] *= was / 100.0f;
+}
 static void applyLocked(const Look &l, uint16_t fadeDs) {
+  const int was = s_master;
   s_master = 100;
-  const bool grand = presets::grandMaster();
   for (int s = 0; s < LIGHTS; s++) {
-    s_scaled[s] = false;
-    if (!s_dev[s].type || l.mode[s] == Leave) continue;
-    const bool dim = s_dev[s].type == Dimmer;
-    // Grand master: like the stage channels, a dimmer saved above 10 % is at full
-    // (the master then scales it), one at 10 % or below is off.
-    const uint8_t lvl = !dim ? 0 : grand ? (l.level[s] > presets::GRAND_ON ? 255 : 0) : l.level[s];
-    const bool on = l.mode[s] == On && (!dim || lvl);
-    want(s, on, dim ? (on ? lvl : 0) : on, min<uint16_t>(fadeDs, 600));
-    if (dim && on) { s_scaled[s] = true; s_base[s] = lvl; }
+    s_ctrl[s] = s_dev[s].type && !s_pin[s] && l.mode[s] != Leave;
+    if (!s_ctrl[s]) { keepLevel(s, was); continue; }
+    s_scaled[s] = false; s_was[s] = 0;
+    const bool dim = s_dev[s].type == Dimmer, on = l.mode[s] == On;
+    want(s, on, dim ? (on ? l.level[s] : 0) : on, min<uint16_t>(fadeDs, 600));
+    if (dim && on) { s_scaled[s] = true; s_base[s] = l.level[s]; }
   }
 }
 
@@ -682,7 +807,14 @@ void recall(int n, uint16_t fadeDs) {
   if (!s_begun || n < 1 || n > presets::COUNT) return;
   std::lock_guard<std::mutex> lk(mtx);
   s_activeLook = n;
-  applyLocked(s_look[n - 1], fadeDs);
+  applyLocked(look(n), fadeDs);
+}
+
+void keepAll() {
+  if (!s_begun || presets::grandMaster()) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  for (int s = 0; s < LIGHTS; s++) keepLevel(s, s_master);
+  s_master = 100;
 }
 
 void recallMask(uint32_t mask, uint16_t fadeDs) {
@@ -692,52 +824,166 @@ void recallMask(uint32_t mask, uint16_t fadeDs) {
   applyLocked(merged(mask), fadeDs);
 }
 
-void mergeInto(int n, uint32_t mask) {
-  if (n < 2 || n > presets::COUNT) return;
+void mergeInto(int n, uint32_t mask, bool fresh) {
+  if (n < 2 || n > presets::COUNT || presets::isZone(n)) return;
   std::lock_guard<std::mutex> lk(mtx);
   // Only the lights the playing preset(s) set; the rest keep preset n's own setting.
   const Look m = merged(mask);
   Look l = s_look[n - 1];
-  for (int s = 0; s < LIGHTS; s++) if (m.mode[s] != Leave) { l.mode[s] = m.mode[s]; l.level[s] = m.level[s]; }
+  for (int s = 0; s < LIGHTS; s++) if (m.mode[s] != Leave && !s_pin[s] && (fresh || l.mode[s] != Leave)) { l.mode[s] = m.mode[s]; l.level[s] = m.level[s]; }
   if (!memcmp(&l, &s_look[n - 1], sizeof(Look))) return;
   s_look[n - 1] = l;
   storeLook(n);
+}
+
+// The grand master after a recall: only the lights the recall set (the others have it already).
+void masterAfterRecall(int pct, uint16_t fadeDs) {
+  if (!s_begun) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_master = pct;
+  for (int s = 0; s < LIGHTS; s++) if (s_ctrl[s]) scaleNow(s, fadeDs);
 }
 
 void master(int pct) {
   if (!s_begun) return;
   std::lock_guard<std::mutex> lk(mtx);
   s_master = pct;
-  for (int s = 0; s < LIGHTS; s++)
-    if (s_scaled[s] && s_dev[s].type == Dimmer)
-      want(s, true, (int)min(255L, lroundf(s_base[s] * pct / 100.0f)), 0);
+  for (int s = 0; s < LIGHTS; s++) scaleNow(s);
 }
 
 void activate(int n) {
   if (!s_begun || n < 1 || n > presets::COUNT) return;
   std::lock_guard<std::mutex> lk(mtx);
-  const Look &l = s_look[n - 1];
+  const Look &l = look(n);
   s_activeLook = n; s_master = 100;
   for (int s = 0; s < LIGHTS; s++) {
+    if (s_pin[s]) { s_ctrl[s] = false; continue; }
     s_scaled[s] = s_dev[s].type == Dimmer && l.mode[s] == On;
+    s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (s_scaled[s]) s_base[s] = l.level[s];
   }
 }
 
-void bake(int n, int pct) {
+// Saving what's playing into preset n: which house lights go in, as they are now (also if
+// switched by hand): the ones it already sets. A blank preset has no settings to keep, so there
+// it's the ones the playing preset(s) set, and any light that's on. A zone never takes any in.
+// Pinned lights stay as preset n has them. mtx held.
+static bool onNow(int s) { return s_fade[s].active ? s_fade[s].to > 0 : s_want[s].pending ? s_want[s].on : s_live[s].on; }
+static bool goesIn(int s, int n, const Look &l, bool fresh) {
+  return s_live[s].online && !s_pin[s] && !presets::isZone(n) && (l.mode[s] != Leave || (fresh && (s_ctrl[s] || onNow(s))));
+}
+// From the web page ("Save faders to a preset"): the preset only, the stage stays as it is.
+// A light as a preset stores it now.
+static void lookNow(Look &l, int s, int pct) {
+  const bool on = onNow(s);
+  l.mode[s] = on ? On : Off;
+  l.level[s] = on && s_dev[s].type == Dimmer
+    ? (uint8_t)constrain(lroundf((s_scaled[s] ? s_base[s] : atFull(s_live[s].level)) * pct / 100.0f), 1, 255) : 0;
+}
+void captureInto(int n, int pct, bool fresh) {
+  if (n < 2 || n > presets::COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  Look l = s_look[n - 1];
+  for (int s = 0; s < LIGHTS; s++) {
+    if (s_dev[s].type && goesIn(s, n, l, fresh)) lookNow(l, s, pct);
+  }
+  if (!memcmp(&l, &s_look[n - 1], sizeof(Look))) return;
+  s_look[n - 1] = l;
+  storeLook(n);
+}
+
+void bake(int n, int pct, bool fresh) {
+  if (n < 2 || n > presets::COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  Look &l = s_look[n - 1];
+  bool changed = false;
+  if (presets::isZone(n)) { const Look none = {}; changed = memcmp(&l, &none, sizeof(l)); l = none; }   // left from before
+  for (float &w : s_was) w = 0;                  // as it is now is what's saved
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type) continue;
+    const bool dim = s_dev[s].type == Dimmer;
+    const bool on = onNow(s);
+    s_ctrl[s] = !s_pin[s] && l.mode[s] != Leave;   // n is what's playing after the save
+    if (goesIn(s, n, l, fresh)) {
+      s_ctrl[s] = true;
+      const uint8_t m = on ? On : Off;
+      if (l.mode[s] != m) { l.mode[s] = m; changed = true; }
+      if (!dim) continue;
+      if (!on) { s_scaled[s] = false; continue; }
+      if (!s_scaled[s]) {                        // turned on by hand: from now on it follows the master
+        s_scaled[s] = true;
+        s_base[s] = s_master > 0 ? s_live[s].level * 100.0f / s_master : s_live[s].level;
+      }
+    } else if (!s_scaled[s]) continue;
+    // pct: the master baked into the preset (100 with a grand master, which stays).
+    const uint8_t v = (uint8_t)constrain(lroundf(s_base[s] * pct / 100.0f), 1, 255);
+    if (pct != 100) s_base[s] = v;
+    if (!s_pin[s] && l.mode[s] == On && l.level[s] != v) { l.level[s] = v; changed = true; }
+  }
+  if (pct != 100) s_master = 100;
+  if (changed) storeLook(n);
+}
+
+// Settings > DMX "scale presets": the preset's dimmer levels times f (capped at full).
+void scaleLook(int n, float f) {
   if (n < 2 || n > presets::COUNT) return;
   std::lock_guard<std::mutex> lk(mtx);
   Look &l = s_look[n - 1];
   bool changed = false;
   for (int s = 0; s < LIGHTS; s++) {
-    if (!s_scaled[s]) continue;
-    // pct: the master baked into the preset (100 with a grand master, which stays).
-    const uint8_t v = (uint8_t)constrain(lroundf(s_base[s] * pct / 100.0f), 1, 255);
-    if (pct != 100) s_base[s] = v;
-    if (l.mode[s] == On && l.level[s] != v) { l.level[s] = v; changed = true; }
+    if (s_dev[s].type != Dimmer || l.mode[s] != On) continue;
+    const uint8_t v = (uint8_t)constrain(lroundf(l.level[s] * f), 1, 255);
+    if (v != l.level[s]) { l.level[s] = v; changed = true; }
   }
-  if (pct != 100) s_master = 100;
   if (changed) storeLook(n);
+}
+
+bool allLeave(int n) {
+  std::lock_guard<std::mutex> lk(mtx);
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && look(n).mode[s] != Leave) return false;
+  return true;
+}
+
+void deckLook(int n, int i, int pct) {
+  if (n < 2 || n > presets::COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int cnt = deckSlots(i, sl);
+  Look l = s_look[n - 1];
+  bool any = false;
+  for (int j = 0; j < cnt; j++) any |= l.mode[sl[j]] != Leave;
+  for (int j = 0; j < cnt; j++) {
+    const int s = sl[j];
+    if (any) { l.mode[s] = Leave; l.level[s] = 0; }
+    else if (s_live[s].online) lookNow(l, s, pct);             // not connected: how it is isn't known
+  }
+  if (!memcmp(&l, &s_look[n - 1], sizeof(Look))) return;
+  s_look[n - 1] = l;
+  storeLook(n);
+  if (presets::playing(n))                                     // which lights what's playing sets
+    for (int j = 0; j < cnt; j++) {
+      const int s = sl[j];
+      bool set = false;
+      for (int m = 1; m <= presets::COUNT; m++) set |= presets::playing(m) && look(m).mode[s] != Leave;
+      s_ctrl[s] = set && !s_pin[s];
+    }
+  logf("deck: preset %d %s %s", n, any ? "leaves alone" : "now sets", s_dev[sl[0]].name);
+}
+
+LookKey lookKey(int n, int i) {
+  LookKey k{};
+  const DeckKey d = deckKey(i);
+  if (!d.name[0]) return k;
+  strlcpy(k.name, d.name, sizeof(k.name));
+  std::lock_guard<std::mutex> lk(mtx);
+  int sl[LIGHTS]; const int cnt = deckSlots(i, sl);
+  const Look &l = look(n);
+  for (int j = 0; j < cnt; j++) {
+    const uint8_t m = l.mode[sl[j]];
+    if (m == On || (m == Off && k.mode == Leave)) k.mode = m;
+    if (m == On && s_dev[sl[j]].type == Dimmer) k.level = max(k.level, l.level[sl[j]]);
+  }
+  return k;
 }
 
 void keepForUndo(int n) {

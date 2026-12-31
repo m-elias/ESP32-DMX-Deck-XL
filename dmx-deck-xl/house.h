@@ -57,9 +57,13 @@ struct DeckKey {
   bool    online;                        // (dimmers: any of them)
   bool    on;                            // (dimmers: any of them)
   uint8_t level;                         // dimmers: the highest level (0-255)
+  bool    pinned;                        // presets leave it alone
 };
 DeckKey deckKey(int i);
 void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
+void    deckPin(int i);                  // key held: presets leave its light(s) alone, or set them again
+void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
+bool    unpinnedOn();                    // a light that isn't pinned is on
 bool    anyOn();                         // any house light on
 void    allOff();                        // every house light off
 
@@ -81,11 +85,25 @@ void   recall(int n, uint16_t fadeDs);   // a preset was recalled (master back t
 // Presets combined (bit n = preset n): each light On if any has it On (dimmers at
 // the highest level), else Off if any has it Off, else left as it is.
 void   recallMask(uint32_t mask, uint16_t fadeDs);
-void   mergeInto(int n, uint32_t mask);     // what's playing saved into preset n: the lights it sets
+// Saving what's playing into preset n: the lights it sets. fresh: n was blank (presets::blank), so
+// any light can go in; otherwise the ones n leaves alone stay Leave. Pinned lights never go in.
+void   mergeInto(int n, uint32_t mask, bool fresh);
+void   keepAll();                        // only zones changed: the lights stay as they are (master back to 100 % without a grand master)
+void   masterAfterRecall(int pct, uint16_t fadeDs);      // the grand master, on the lights a recall just set
 void   master(int pct);                  // Lights −/+ moved the master
 void   activate(int n);                  // preset n is on stage without a recall (saved while previewed)
-void   bake(int n, int pct);             // preset n saved from the stage at master pct
+void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)
+void   captureInto(int n, int pct, bool fresh);      // web save: the house lights as they are now into preset n; the stage stays
+void   bake(int n, int pct, bool fresh);             // preset n saved from the stage at master pct
+bool   allLeave(int n);                  // preset n sets no house light
+// Deck: a scene's key held and a house light's key tapped: Leave <-> as it is now (pct: the
+// master baked in, 100 with a grand master). lookKey: what the scene does with that key's lights.
+void   deckLook(int n, int i, int pct);
+struct LookKey { char name[LABEL_MAX + 1]; uint8_t mode; uint8_t level; };
+LookKey lookKey(int n, int i);
 void   keepForUndo(int n);
 void   undo(int n);
+
+void setUpdating(bool on);          // a firmware update is being received (flash writes stall tasks)
 
 }  // namespace house

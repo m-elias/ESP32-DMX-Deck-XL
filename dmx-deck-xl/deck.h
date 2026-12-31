@@ -1,8 +1,9 @@
-// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host (ESP32-S3 only)
+// ESP32-DMX-Deck-XL — Elgato Stream Deck XL over USB host
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The deck plugs into the S3's USB-C port (the board's USB is a host then;
-// power comes from the shield's 5 V terminal). 32 keys, 8 x 4, on two pages:
+// The deck plugs into the board's USB host port: the USB-A socket on the ESP32-P4, the
+// USB-C port on the ESP32-S3 (power then comes from the shield's 5 V terminal). It needs
+// the P4: over the S3's slower USB it shows no key pictures. 32 keys, 8 x 4, on two pages:
 //
 //   Page 1 (presets)                      Page 2 (lights)
 //   Off + the first 7 scenes              DMX channels 1-8
@@ -13,7 +14,7 @@
 //
 // The Lights page shows the same keys. Key images are drawn on the device
 // (keys.cpp) and sent as JPEGs. All USB work runs in its own tasks, so the deck
-// keeps working with Wi-Fi down. On boards without USB host (Thing Plus)
+// keeps working with Wi-Fi down. On boards without USB host (ESP32)
 // everything here is a no-op.
 #pragma once
 #include <Arduino.h>
@@ -34,10 +35,11 @@ void setKeyCorner(int px);        // redraws every key
 
 // What each key shows: text ('\n' = line break) and colours.
 struct Face {
-  char text[28]; uint32_t bg, fg;
+  char text[40]; uint32_t bg, fg;
   uint8_t fill = 0; uint32_t fillBg = 0;      // deck only: lower part filled (a hold's progress)
+  bool pin = false;                           // a pinned house light: marked
   bool operator==(const Face &o) const {
-    return bg == o.bg && fg == o.fg && fill == o.fill && fillBg == o.fillBg && !strcmp(text, o.text);
+    return bg == o.bg && fg == o.fg && fill == o.fill && fillBg == o.fillBg && pin == o.pin && !strcmp(text, o.text);
   }
 };
 Face faceFor(int key, bool web = false);   // web: without the deck-only approval / reset messages
@@ -48,6 +50,8 @@ void togglePage();
 int  presetForKey(int k);         // the preset on key k on the page shown, 0 = none
 int  presetForKey(int k, int page);
 void channelTap(int i);           // page 2: DMX channel i (0-based) on at full over what's playing, or off
+void housePin(int i);             // house key i held: presets leave its light alone, or set it again
+void housePin(int i);             // house row key i held: presets leave its light alone, or set it again
 void houseTap(int i);             // house row key i (0-7)
 
 // Password reset from the deck (off unless an admin allows it): hold Lock +

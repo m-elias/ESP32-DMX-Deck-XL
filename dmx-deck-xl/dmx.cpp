@@ -16,6 +16,8 @@ namespace dmx {
 // SparkFun Thing Plus DMX shield wiring (see README / spec)
 #if CONFIG_IDF_TARGET_ESP32S3
 static constexpr int PIN_RX = 38, PIN_TX = 39, PIN_EN = 43;   // Adafruit ESP32-S3 Feather
+#elif CONFIG_IDF_TARGET_ESP32P4
+static constexpr int PIN_RX = 20, PIN_TX = 21, PIN_EN = 22;   // Waveshare ESP32-P4-WIFI6-POE-ETH header, to an isolated RS-485 module (EN = DE + /RE)
 #else
 static constexpr int PIN_RX = 16, PIN_TX = 17, PIN_EN = 21;   // SparkFun ESP32 Thing Plus
 #endif
