@@ -388,13 +388,19 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <input type="number" id="corner" min="0" max="20" step="2" inputmode="numeric">
       <p class="hint">Draws coloured keys as a rounded tile so the colour follows the rounded keycap. 0 = square. Default 10.</p>
     </div>
+    <div class="form-group">
+      <label>Key colours</label>
+      <div id="colRows"></div>
+      <p class="hint">The background of keys that aren't lit. The deck shows a colour while you choose it, and the text turns black or white to suit. Dark colours look darker there than on a screen.</p>
+      <button class="touch-button secondary" id="colDef" onclick="colDefaults()">Back to the default colours</button>
+    </div>
     <p class="ed-note" id="deckNote"></p>
   </div>
   <div class="card" id="deckreset">
     <h2 style="color:#2c3e50;border-color:#ecf0f1">Password reset from the deck</h2>
     <div class="status-item"><span>Allowed</span>
       <label class="toggle-switch"><input type="checkbox" id="deckReset" onchange="setDeckReset()"><span class="toggle-slider"></span></label></div>
-    <p class="hint">For a forgotten admin password: hold <b>Lock</b> and the bottom-right key (<b>More</b>) on the deck while switching the device on, and keep holding about 15 seconds. Clears the admin password and signs everyone out; Wi-Fi, presets and settings stay. Off (the default): use the board's BOOT button instead (see below).</p>
+    <p class="hint">For a forgotten admin password: hold <b>Lock</b> and <b>Status</b> on the deck while switching the device on, and keep holding about 15 seconds. Clears the admin password and signs everyone out; Wi-Fi, presets and settings stay. Off (the default): use the board's )rawliteral" WEBUI_BUTTON_NAME R"rawliteral( button instead (see below).</p>
   </div>
   )rawliteral" WEBUI_CARD_ACCENT WEBUI_CARD_ICON WEBUI_CARD_DEVICE(", presets, channel names and house lights") R"rawliteral(
   </div>
@@ -558,7 +564,27 @@ function saveMax(){
     }catch(e){ $('maxNote').textContent='Not saved: no answer from the device.'; }
   },700);
 }
-async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; }catch(e){} }
+async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; showCols(d); }catch(e){} }
+// Key colours: shown on the deck while choosing (one request at a time, then the newest), saved when done.
+let colDefs=[], colBusy=false, colNext=null;
+function showCols(d){
+  if(!d.cols) return; colDefs=d.defs;
+  if(!$('colRows').children.length) $('colRows').innerHTML=['Scenes','Zones','House lights','Command keys'].map((t,i)=>
+    `<div class="status-item"><label for="col${i}" style="margin:0">${t}</label><input type="color" id="col${i}" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="sendCol(${i},1)" onchange="sendCol(${i},0)"></div>`).join('');
+  d.cols.forEach((c,i)=>{ $('col'+i).value=c; });
+  $('colDef').disabled=d.cols.every((c,i)=>c==colDefs[i]);
+}
+function sendCol(i,live){ postCols({['c'+i]:$('col'+i).value},live); }
+function colDefaults(){ const d={}; colDefs.forEach((c,i)=>d['c'+i]=c); postCols(d,0); }
+async function postCols(d,live){
+  if(colBusy){ colNext={d:{...(colNext?colNext.d:{}),...d},live:live&&(!colNext||colNext.live)}; return; }   // one to save stays one to save
+  colBusy=true;
+  try{ const r=await fetch('/api/settings/deck',{method:'POST',body:new URLSearchParams(live?{...d,live:1}:d)}); if(!r.ok) throw 0;
+    const a=await r.json();
+    if(!live&&!colNext){ showCols(a); $('deckNote').textContent='Saved.'; setTimeout(()=>$('deckNote').textContent='',2500); }
+  }catch(e){ $('deckNote').textContent='Not saved: no answer from the device.'; }
+  colBusy=false; if(colNext){ const n=colNext; colNext=null; postCols(n.d,n.live); }
+}
 let deckT=null;
 function saveDeck(){
   clearTimeout(deckT);

@@ -50,14 +50,14 @@ def faces():
         if CONSOLE or LOCKED: return [nm, "#101010", "#5a5a5a", "s", n]
         if n == 3: return [nm, "#2ecc71", "#000000", "s", n]
         if n in (9, 10, 14): return [nm, "#f0b429", "#000000", "s", n]
-        return [nm, "#464646" if z else "#000000", "#e0e0e0" if z else "#ffffff", "s", n]
+        return [nm, "#464646" if z else "#000000", "#ffffff" if z else "#ffffff", "s", n]
     if PAGE:
         f = [["Ch %d" % (i + 1), "#f0b429" if LEVELS[i] else "#262626", "#000000" if LEVELS[i] else "#b8b8b8", "c", i] for i in range(16)]
     else:
         f = [preset(n) for n in range(1, 9)] + [preset(n) for n in range(9, 17)]
-    f += [["Under\nbalcony", "#fff1cc", "#2a2000", "h", 0], ["Above\nbalcony", "#0e4e4a", "#bfe6e2", "h", 1],
-          ["East inner", "#0e4e4a", "#bfe6e2", "h", 2], ["East outer", "#0e4e4a", "#bfe6e2", "h", 3],
-          ["West inner", "#0e4e4a", "#bfe6e2", "h", 4], ["West outer", "#0e4e4a", "#bfe6e2", "h", 5],
+    f += [["Under\nbalcony", "#fff1cc", "#2a2000", "h", 0], ["Above\nbalcony", "#0e4e4a", "#ffffff", "h", 1],
+          ["East inner", "#0e4e4a", "#ffffff", "h", 2], ["East outer", "#0e4e4a", "#ffffff", "h", 3],
+          ["West inner", "#0e4e4a", "#ffffff", "h", 4], ["West outer", "#0e4e4a", "#ffffff", "h", 5],
           ["Stage wall", "#fff1cc", "#2a2000", "h", 6], ["Track\n60%", "#fff1cc", "#2a2000", "h", 7]]
     lights = [fn("Lights -\n(120%)", "m-", dim), fn("Lights +\n(120%)", "m+", dim)]
     status = fn("Status", "st")
@@ -78,7 +78,8 @@ API = {
                 **({"user": {"name": "Operator"}} if ROLE == "operator" else {})},
     "/api/settings/dmx": SETTINGS,
     "/api/settings/ui": {"accent": "#4a8fcc", "default": "#4a8fcc"},
-    "/api/settings/deck": {"maxBright": 50},
+    "/api/settings/deck": {"maxBright": 50, "corner": 10, "cols": ["#000000", "#464646", "#0e4e4a", "#1f2a38"],
+                           "defs": ["#000000", "#464646", "#0e4e4a", "#1f2a38"]},
     "/api/settings/recovery": {"deckReset": False},
     "/api/presets": {"role": ROLE, "output": not CONSOLE, "forced": False, "active": 0 if CONSOLE else 3, "sv": 1,
                     "master": 100, "fmode": "Normal", "mode": MODE, "held": False, "hb": 0,

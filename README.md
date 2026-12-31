@@ -167,8 +167,8 @@ Page 2 (Lights):
 </p>
 
 - **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
-  the preset editor (admin). Zones have their own key colour (grey, amber
-  when playing); house lights are teal, cream when on. A preset's number decides
+  the preset editor (admin). Zones have their own key colour (grey by default, amber
+  when playing); house lights are teal by default, cream when on. A preset's number decides
   its key: 1 (Off) to 8 on row 1, 9 to 16 on row 2. By default 2–8 are scenes and 9–16 zones,
   but either kind works on either row. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
@@ -258,7 +258,11 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
 
 **Settings** (admin): DMX (first channel, number of channels 1–48, default 16;
 changing it only shows or hides channels, presets keep their levels), fades, power-up (last preset or Off), console hand-off,
-channel names, house lights, accent colour, Stream Deck brightness limit, factory reset.
+channel names, house lights, accent colour, Stream Deck brightness limit and key colours, factory reset.
+
+**Key colours** (Settings > Stream Deck): the background of scenes, zones, house lights and command
+keys that aren't lit. The deck shows a colour while you choose it, and the text turns black or white,
+whichever reads better.
 
 **Lights page:** the deck's keys, live faders and the preset editor.
 **Edit a preset**, then tap its key.

@@ -59,6 +59,44 @@ static std::atomic<int>  s_undoneKey{-1};
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
 
+// Settings: the background of keys that aren't lit. By default scenes are black, zones grey and
+// house lights teal, to tell them apart at a glance (the deck shows dark colours darker than a
+// monitor does), and the command keys slate.
+static constexpr uint32_t COL_DEF[COLOURS] = { 0x000000, 0x464646, 0x0E4E4A, 0x1F2A38 };
+static std::atomic<uint32_t> s_col[COLOURS];
+static void loadColours() {
+  uint32_t c[COLOURS];
+  const bool ok = prefs.getBytesLength("cols") == sizeof(c) && prefs.getBytes("cols", c, sizeof(c)) == sizeof(c);
+  for (int i = 0; i < COLOURS; i++) s_col[i] = ok ? c[i] & 0xFFFFFF : COL_DEF[i];
+}
+void setKeyColour(int which, uint32_t rgb, bool save) {
+  if (which < 0 || which >= COLOURS) return;
+  s_col[which] = rgb & 0xFFFFFF;                 // the keys redraw by themselves
+  if (!save) return;
+  uint32_t c[COLOURS]; for (int i = 0; i < COLOURS; i++) c[i] = s_col[i];
+  prefs.putBytes("cols", c, sizeof(c));
+}
+String keyColoursJson(bool defaults) {
+  String j = "[";
+  for (int i = 0; i < COLOURS; i++) {
+    char b[16]; snprintf(b, sizeof(b), "%s\"#%06lx\"", i ? "," : "", (unsigned long)(defaults ? COL_DEF[i] : s_col[i].load()));
+    j += b;
+  }
+  return j + "]";
+}
+// a with pct % of b in it.
+static uint32_t mix(uint32_t a, uint32_t b, int pct) {
+  uint32_t o = 0;
+  for (int s = 0; s < 24; s += 8) o |= (((a >> s & 255) * (100 - pct) + (b >> s & 255) * pct) / 100) << s;
+  return o;
+}
+// Text that reads on bg: black or white, whichever has more contrast (WCAG's formula: equal
+// at a luminance of 0.18).
+static uint32_t textOn(uint32_t bg) {
+  const auto lin = [](uint32_t c) { return powf((c & 255) / 255.0f, 2.2f); };
+  return 0.2126f * lin(bg >> 16) + 0.7152f * lin(bg >> 8) + 0.0722f * lin(bg) > 0.18f ? 0x000000 : 0xFFFFFF;
+}
+
 static void loadBrightness() {
   prefs.begin("deck", false);
   s_maxBright = constrain(prefs.getInt("maxbr", 50), 10, 100);
@@ -66,6 +104,7 @@ static void loadBrightness() {
   s_resetAllowed = prefs.getBool("rstok", false);
   s_locked = prefs.getBool("lock", false);
   keys::setCorner(prefs.getInt("corner", 10));
+  loadColours();
 }
 
 int  keyCorner() { return keys::corner(); }
@@ -152,11 +191,8 @@ void housePin(int i) { house::deckPin(i); }
 
 uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown on Status)
 
-constexpr uint32_t FN_BG = 0x1F2A38, NAV_BG = 0x2F4A6B, DIM = 0x4A4F57;
+constexpr uint32_t NAV_BG = 0x2F4A6B;                               // the page key, with the default command colour
 constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // single lights: off
-// Zones (grey) and house lights (teal) that are off, to tell them from scenes (black) at a
-// glance. The deck shows dark colours darker than a monitor does.
-constexpr uint32_t ZONE_BG = 0x464646, ZONE_FG = 0xE0E0E0, HOFF_BG = 0x0E4E4A, HOFF_FG = 0xBFE6E2;
 constexpr uint32_t LIT_BG = 0xF0B429, HOUSE_BG = 0xFFF1CC;          // ... on
 
 static void fmtDs(char *out, size_t n, uint16_t ds) {
@@ -203,7 +239,7 @@ Face faceFor(int k, bool web) {
       f.fg = flash ? 0x000000 : 0xFFFFFF;
       return f;
     }
-    if (zone) { f.bg = ZONE_BG; f.fg = ZONE_FG; }
+    f.bg = s_col[zone ? COL_ZONE : COL_SCENE]; f.fg = textOn(f.bg);
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
     // it saves the changes into it).
@@ -255,11 +291,13 @@ Face faceFor(int k, bool web) {
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
     else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
-    else { f.bg = HOFF_BG; f.fg = HOFF_FG; }
+    else { f.bg = s_col[COL_HOUSE]; f.fg = textOn(f.bg); }
     if (lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     return f;
   }
-  f.bg = FN_BG;
+  const uint32_t cmd = s_col[COL_CMD];
+  f.bg = cmd; f.fg = textOn(cmd);
+  const auto dim = [&f] { f.fg = mix(f.bg, f.fg, 20); };      // nothing for it to do
   switch (r) {
     case R_LIGHTS_DOWN: case R_LIGHTS_UP:
       // "Lights -\n(120%)": what it changes, and (in brackets, so it doesn't read as a
@@ -268,7 +306,7 @@ Face faceFor(int k, bool web) {
       else snprintf(f.text, sizeof(f.text), "Lights %c\n(%d%%)", r == R_LIGHTS_DOWN ? '-' : '+', presets::master());
       // Grand master: orange, so the keys stand out as the stage's one brightness control.
       if (presets::grandMaster() && !con) { f.bg = 0x8A4500; f.fg = 0xFFFFFF; }
-      if (con || lk) f.fg = DIM;
+      if (con || lk) dim();
       break;
     case R_DECK_DOWN: case R_DECK_UP:
       // The deck's own backlight: "Deck -\n50%"
@@ -279,7 +317,7 @@ Face faceFor(int k, bool web) {
       const int m = presets::fadeMode();
       if (m == 1) strlcpy(t, "Preset", sizeof(t)); else fmtDs(t, sizeof(t), m == 0 ? presets::fastDs() : presets::slowDs());
       snprintf(f.text, sizeof(f.text), "Fade\n%s", t);
-      if (con || lk) f.fg = DIM;
+      if (con || lk) dim();
       break;
     }
     case R_LOCK: {
@@ -298,39 +336,39 @@ Face faceFor(int k, bool web) {
         strlcpy(f.text, s_locked ? "Locked" : "Lock", sizeof(f.text));   // "Unlocked" is too wide
         if (s_locked) { f.bg = flash ? 0xE74C3C : 0x9C2A1E; f.fg = flash ? 0x000000 : 0xFFFFFF; }
         else if (flash) { f.bg = 0xDDE2E8; f.fg = 0x000000; }
-      } else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; }
+      } else if (s_locked) { strlcpy(f.text, "Locked", sizeof(f.text)); f.bg = 0x9C2A1E; f.fg = 0xFFFFFF; }
       else strlcpy(f.text, "Lock", sizeof(f.text));
       break;
     }
     case R_PAGE:
       strlcpy(f.text, s_page ? "< Presets" : "Lights >", sizeof(f.text));
-      f.bg = NAV_BG;
+      f.bg = cmd == COL_DEF[COL_CMD] ? NAV_BG : mix(cmd, f.fg, 20); f.fg = textOn(f.bg);   // stands out a little from the rest
       break;
     // Dimmed when there's nothing for them to do.
     case R_ZONES_OFF:
       strlcpy(f.text, "Zones\noff", sizeof(f.text));
-      if (con || lk || !presets::anyZonePlaying()) f.fg = DIM;
+      if (con || lk || !presets::anyZonePlaying()) dim();
       break;
     case R_HOUSE_OFF:
       strlcpy(f.text, "House\noff", sizeof(f.text));
-      if (lk || !house::anyOn()) f.fg = DIM;
+      if (lk || !house::anyOn()) dim();
       break;
     case R_REVERT:
       strlcpy(f.text, "Revert", sizeof(f.text));
-      if (con || lk || !presets::manual()) f.fg = DIM;
+      if (con || lk || !presets::manual()) dim();
       break;
     case R_UNDO:
       strlcpy(f.text, "Undo\nsave", sizeof(f.text));
-      if (con || lk || !presets::undoPreset()) f.fg = DIM;
+      if (con || lk || !presets::undoPreset()) dim();
       break;
     default: {
       // R_STATUS. Approving and the passwords message are for the person at the deck;
       // the web page keeps showing the usual state on this key.
       const int32_t addrLeft = (int32_t)(s_addrUntil - millis());
-      if (!web && s_clearedAt && millis() - s_clearedAt < 4000) { strlcpy(f.text, "Logins\ncleared", sizeof(f.text)); f.bg = 0x8E2B22; }
+      if (!web && s_clearedAt && millis() - s_clearedAt < 4000) { strlcpy(f.text, "Logins\ncleared", sizeof(f.text)); f.bg = 0x8E2B22; f.fg = 0xFFFFFF; }
       else if (!web && auth::approvalPending()) {  // someone is waiting to sign in: flash, press to allow
         strlcpy(f.text, "Auth\nsign-in", sizeof(f.text));
-        f.bg = (millis() / 1000) % 2 ? FN_BG : 0x1E7A46;   // green 1 s of every 2 s
+        f.bg = (millis() / 1000) % 2 ? cmd : 0x1E7A46; f.fg = textOn(f.bg);   // green 1 s of every 2 s
       }
       else if (!web && addrLeft > 0) {
         // Pressed: how to reach the web page. With Wi-Fi: the name (3 s), then the IP (3 s);
@@ -347,7 +385,7 @@ Face faceFor(int k, bool web) {
           snprintf(f.text, sizeof(f.text), "%s\n%s", ip.substring(0, cut + 1).c_str(), ip.substring(cut + 1).c_str());
         }
       }
-      else if (con) { strlcpy(f.text, "Console", sizeof(f.text)); f.bg = 0xB9770E; }
+      else if (con) { strlcpy(f.text, "Console", sizeof(f.text)); f.bg = 0xB9770E; f.fg = 0xFFFFFF; }
       else if (presets::held()) strlcpy(f.text, "Held", sizeof(f.text));
       else strlcpy(f.text, "Status", sizeof(f.text));
       break;

@@ -129,6 +129,7 @@ window.addEventListener('load',c6Tick);
       if(!r.ok) throw 'Preset '+sc.n+': '+r.text;
     }
     if(b.deckMaxBright){ const dk={maxBright:b.deckMaxBright}; if(b.deckCorner!=null) dk.corner=b.deckCorner;
+      (b.deckColours||[]).forEach((c,i)=>dk['c'+i]=c);
       r=await post('/api/settings/deck',dk); if(!r.ok) throw r.text; }
     const oh=(b.secrets&&b.secrets.oper)||b.oper;         // the operator password (hash), with the passwords
     if(oh){ r=await post('/api/users/operator',{hash:oh}); if(!r.ok) throw r.text; }

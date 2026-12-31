@@ -33,6 +33,11 @@ void setMaxBrightness(int pct);   // lowers the current brightness if it's above
 int  keyCorner();                 // Settings: rounded corners on coloured keys (px, default 10)
 void setKeyCorner(int px);        // redraws every key
 
+// Background colours of keys that aren't lit (Settings), 0xRRGGBB.
+enum KeyColour { COL_SCENE, COL_ZONE, COL_HOUSE, COL_CMD, COLOURS };
+void   setKeyColour(int which, uint32_t rgb, bool save);   // save false: shown only, while choosing
+String keyColoursJson(bool defaults);                      // ["#rrggbb", ...] in that order
+
 // What each key shows: text ('\n' = line break) and colours.
 struct Face {
   char text[40]; uint32_t bg, fg;

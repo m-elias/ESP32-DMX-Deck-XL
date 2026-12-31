@@ -211,13 +211,21 @@ static void addSettingsRoutes() {
     if (err.length()) { r->send(400, "text/plain", err); return; }
     sendJson(r, presets::limitsJson());
   });
+  static const auto deckSettings = [] {
+    return "{\"maxBright\":" + String(deck::maxBrightness()) + ",\"corner\":" + String(deck::keyCorner()) +
+           ",\"cols\":" + deck::keyColoursJson(false) + ",\"defs\":" + deck::keyColoursJson(true) + "}";
+  };
   server.on("/api/settings/deck", HTTP_GET, [](AsyncWebServerRequest *r) {
-    sendJson(r, "{\"maxBright\":" + String(deck::maxBrightness()) + ",\"corner\":" + String(deck::keyCorner()) + "}");
+    sendJson(r, deckSettings());
   });
   server.on("/api/settings/deck", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (r->hasParam("maxBright", true)) deck::setMaxBrightness(intArg(r, "maxBright", 50));
     if (r->hasParam("corner", true)) deck::setKeyCorner(intArg(r, "corner", 10));
-    sendJson(r, "{\"maxBright\":" + String(deck::maxBrightness()) + ",\"corner\":" + String(deck::keyCorner()) + "}");
+    for (int i = 0; i < deck::COLOURS; i++) {       // c0-c3 = "#rrggbb"; live: shown, not saved
+      const String c = formArg(r, ("c" + String(i)).c_str());
+      if (c.length() == 7 && c[0] == '#') deck::setKeyColour(i, strtoul(c.c_str() + 1, nullptr, 16), formArg(r, "live") != "1");
+    }
+    sendJson(r, deckSettings());
   });
   server.on("/api/settings/recovery", HTTP_GET, [](AsyncWebServerRequest *r) {
     sendJson(r, String("{\"deckReset\":") + (deck::resetAllowed() ? "true" : "false") + "}");
@@ -402,7 +410,7 @@ void appMe(String &j, const auth::Who &who) {
 // The Deck's part of the backup: the same layout as before the shared web UI.
 void appBackup(String &j, bool secrets) {
   j += ",\"settings\":" + presets::settingsJson();
-  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner());
+  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner()) + ",\"deckColours\":" + deck::keyColoursJson(false);
   j += ",\"presets\":[";
   for (int n = 1; n <= presets::COUNT; n++) {
     const presets::Preset &s = presets::get(n);
