@@ -300,8 +300,10 @@ static void addPresetRoutes() {
     if (e.isEmpty() && r->hasParam("house", true)) e = house::saveLook(intArg(r, "n", 0), formArg(r, "house"));
     // "Save faders to a preset": the house lights set by what's playing go in too
     // (as holding a preset key on the deck does).
-    if (e.isEmpty() && formArg(r, "stage") == "1" && (presets::combo() & ~2u))
-      house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u);
+    if (e.isEmpty() && formArg(r, "stage") == "1") {
+      if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u);
+      house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master());
+    }
     // Saved while previewed on stage: the stage now shows this preset.
     if (e.isEmpty() && formArg(r, "activate") == "1") presets::setActive(intArg(r, "n", 0));
     if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, false);

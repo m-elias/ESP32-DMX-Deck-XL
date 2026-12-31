@@ -85,6 +85,7 @@ void   mergeInto(int n, uint32_t mask);     // what's playing saved into preset 
 void   master(int pct);                  // Lights −/+ moved the master
 void   activate(int n);                  // preset n is on stage without a recall (saved while previewed)
 void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)
+void   captureInto(int n, int pct);      // web save: the house lights as they are now into preset n; the stage stays
 void   bake(int n, int pct);             // preset n saved from the stage at master pct
 void   keepForUndo(int n);
 void   undo(int n);

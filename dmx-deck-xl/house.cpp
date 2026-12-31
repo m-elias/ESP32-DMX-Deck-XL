@@ -784,6 +784,31 @@ void activate(int n) {
   }
 }
 
+// Saving what's playing into preset n: which house lights go in, as they are now (also if
+// switched by hand): the ones the playing preset(s) or preset n itself set, and in a scene
+// any light that's on. (A zone only adds to what's playing: other lights stay out of it.)
+// The rest stay as preset n has them. mtx held.
+static bool onNow(int s) { return s_fade[s].active ? s_fade[s].to > 0 : s_want[s].pending ? s_want[s].on : s_live[s].on; }
+static bool goesIn(int s, int n, const Look &l) {
+  return s_live[s].online && (s_ctrl[s] || l.mode[s] != Leave || (onNow(s) && !presets::isZone(n)));
+}
+// From the web page ("Save faders to a preset"): the preset only, the stage stays as it is.
+void captureInto(int n, int pct) {
+  if (n < 2 || n > presets::COUNT) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  Look l = s_look[n - 1];
+  for (int s = 0; s < LIGHTS; s++) {
+    if (!s_dev[s].type || !goesIn(s, n, l)) continue;
+    const bool on = onNow(s);
+    l.mode[s] = on ? On : Off;
+    l.level[s] = on && s_dev[s].type == Dimmer
+      ? (uint8_t)constrain(lroundf((s_scaled[s] ? s_base[s] : atFull(s_live[s].level)) * pct / 100.0f), 1, 255) : 0;
+  }
+  if (!memcmp(&l, &s_look[n - 1], sizeof(Look))) return;
+  s_look[n - 1] = l;
+  storeLook(n);
+}
+
 void bake(int n, int pct) {
   if (n < 2 || n > presets::COUNT) return;
   std::lock_guard<std::mutex> lk(mtx);
@@ -792,10 +817,9 @@ void bake(int n, int pct) {
   for (int s = 0; s < LIGHTS; s++) {
     if (!s_dev[s].type) continue;
     const bool dim = s_dev[s].type == Dimmer;
-    // A light the playing preset sets goes in as it is now, also if it was switched
-    // on or off by hand (at the light or on the Lights page).
-    if (s_ctrl[s] && s_live[s].online) {
-      const bool on = s_fade[s].active ? s_fade[s].to > 0 : s_want[s].pending ? s_want[s].on : s_live[s].on;
+    const bool on = onNow(s);
+    if (goesIn(s, n, l)) {
+      s_ctrl[s] = true;                          // n is what's playing after the save
       const uint8_t m = on ? On : Off;
       if (l.mode[s] != m) { l.mode[s] = m; changed = true; }
       if (!dim) continue;

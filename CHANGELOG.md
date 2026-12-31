@@ -18,6 +18,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   the router gives Ethernet.
 - Fix: a dimmer turned on from its deck key could stay at 0 %, and Lights −/+ didn't change it. It
   now comes on at its last set level (at least 10 %) and follows Lights −/+.
+- Fix: holding a preset key to save what's playing kept house lights from the preset's old settings.
+  They're now saved as they are: a light the preset turned on goes in as off if it's off, and a
+  scene also takes in any house light that's on.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and
   its signal.
