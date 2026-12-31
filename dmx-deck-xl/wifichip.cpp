@@ -14,7 +14,7 @@
 #include <esp_ota_ops.h>
 #include "kasa_crypto.h"
 #include "src/webui/eth.h"
-#include "src/webui/ota.h"
+#include "src/webui/webui.h"
 #include "src/webui/restarts.h"
 
 namespace wifichip {
@@ -107,7 +107,10 @@ static const char *write(const uint8_t *img) {
   // whatever state it's in; without it the chip keeps running the old one.
   if (!ok) { s_failedWrite = true; return "Writing to the Wi-Fi chip stopped. It should still have its old firmware. Restart the device before trying again."; }
   if (!hostedEndUpdate()) { s_failedWrite = true; return "The Wi-Fi chip didn't accept the new firmware. Restart the device before trying again."; }
-  hostedActivateUpdate();                               // chip firmware before 2.6 has no such step: not an error
+  // From 2.6 the chip waits for this before it switches. Older ones already have, and asking
+  // them would wait for an answer until the chip restarts under us.
+  if (s_have >= pack(2, 6, 0) && !hostedActivateUpdate()) {
+    s_failedWrite = true; return "The Wi-Fi chip didn't switch to the new firmware. Restart the device before trying again."; }
   return nullptr;
 }
 
@@ -133,7 +136,10 @@ static void updateTask(void *) {
   if (!e) { const uint32_t t0 = millis(); e = write(img); if (!e) logf("written in %lu ms", (unsigned long)(millis() - t0)); }
   if (img) heap_caps_free(img);
   if (e) { logf("update failed: %s", e); s_err = e; s_state = Idle; }
-  else { logf("restarting"); s_state = Restarting; restarts::because("Wi-Fi chip"); ota::scheduleRestart(2500); }
+  else { logf("restarting"); s_state = Restarting; 
+    // Straight away: the chip restarts by itself a moment later, and ESP-Hosted crashes the
+    // device when the link drops under it.
+    restarts::because("Wi-Fi chip"); delay(200); Serial.flush(); webui::appBeforeRestart(); ESP.restart(); }
   vTaskDelete(nullptr);
 }
 
@@ -159,6 +165,9 @@ String update() {
   return "";
 }
 
+bool updating() { return s_state >= Downloading; }
+bool writing()  { return s_state >= Writing; }
+
 String json() {
   static const char *const N[] = { "idle", "checking", "downloading", "writing", "restarting" };
   const String want = name(pack(WANT[0], WANT[1], WANT[2]));
@@ -174,5 +183,7 @@ namespace wifichip {
 String json()   { return "{}"; }
 String check()  { return "This board has no separate Wi-Fi chip."; }
 String update() { return check(); }
+bool updating() { return false; }
+bool writing()  { return false; }
 }
 #endif

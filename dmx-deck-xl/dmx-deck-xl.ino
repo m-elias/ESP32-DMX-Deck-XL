@@ -108,6 +108,7 @@
 #include "presets.h"
 #include "deck.h"
 #include "house.h"
+#include "wifichip.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "dev"
@@ -153,7 +154,7 @@ void setup() {
 }
 
 void loop() {
-  webui::loop();
+  if (!wifichip::writing()) webui::loop();   // no Wi-Fi calls while its chip is being written
   web::loop();
   memwatch::loop(web::livePages());
   presets::loop();

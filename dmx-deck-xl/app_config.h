@@ -118,7 +118,10 @@ window.addEventListener('load',c6Tick);
     r=await post('/api/settings/dmx',d); if(!r.ok) throw r.text;
     if(s.max){ const mx={}; s.max.forEach((m,i)=>mx['m'+i]=m); r=await post('/api/settings/limits',mx); if(!r.ok) throw r.text; }
     for(const sc of b.presets){
-      if(sc.n<2) continue;                                  // preset 1 (Off) is fixed
+      if(sc.n<2){                                           // preset 1 (Off): only its house lights
+        if(sc.house){ r=await post('/api/presets/save',{n:1,house:sc.house.map(x=>x[0]+':'+x[1]).join(',')}); if(!r.ok) throw 'Preset 1: '+r.text; }
+        continue;
+      }
       note('Restoring preset '+sc.n+'…');
       r=await post('/api/presets/save',{n:sc.n,name:sc.name,levels:sc.levels.join(','),fade:sc.fade==null?'':sc.fade,op:sc.op?'1':'0',
         ...(sc.zone!=null?{zone:sc.zone?'1':'0'}:{}),

@@ -693,7 +693,7 @@ bool jsonPart(auth::Role role, int part, String &out) {
   out += "{\"n\":" + String(n) + ",\"name\":\"" + net::jsonEscape(s.name) + "\"";
   out += ",\"levels\":" + levelsJson(s.level);
   out += ",\"fade\":" + (s.fadeDs == FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
-  out += ",\"op\":" + String(s.operatorEdit ? "true" : "false");
+  out += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(isZone(n) ? "true" : "false");
   out += ",\"edit\":" + String(canEdit(n, role) ? "true" : "false") + ",\"house\":" + house::lookJson(n) +
          (n == 1 && role == auth::Role::Admin && house::any() ? ",\"hedit\":true" : "") + "}";
   return true;

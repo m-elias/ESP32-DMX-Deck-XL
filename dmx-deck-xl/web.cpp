@@ -352,6 +352,10 @@ static void addPresetRoutes() {
 static void addUserRoutes() {
   server.on("/api/wifichip/check", HTTP_POST, [](AsyncWebServerRequest *r) { webui::sendResult(r, wifichip::check()); });
   server.on("/api/wifichip/update", HTTP_POST, [](AsyncWebServerRequest *r) { webui::sendResult(r, wifichip::update()); });
+  // Before the shared one (project routes come first): no scan while the chip is being updated.
+  server.on("/api/scan", HTTP_GET, [](AsyncWebServerRequest *r) {
+    sendJson(r, wifichip::updating() ? String("{\"error\":\"The Wi-Fi chip is being updated.\"}") : net::scanJson());
+  });
   server.on("/api/wifichip", HTTP_GET, [](AsyncWebServerRequest *r) { sendJson(r, wifichip::json()); });
   server.on("/users", HTTP_GET, [](AsyncWebServerRequest *r) { SEND_PAGE(r, USERS_PAGE); });
   // pw: a new password ("" removes it); hash: from a backup.
@@ -397,7 +401,8 @@ void appBackup(String &j, bool secrets) {
     j += "{\"n\":" + String(n) + ",\"name\":\"" + net::jsonEscape(s.name) + "\",\"levels\":[";
     for (int i = 0; i < presets::CHANNELS; i++) { if (i) j += ','; j += String(s.level[i]); }
     j += "],\"fade\":" + (s.fadeDs == presets::FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
-    j += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"house\":" + house::lookJson(n) + "}";
+    j += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(presets::isZone(n) ? "true" : "false") +
+         ",\"house\":" + house::lookJson(n) + "}";
   }
   j += "]";
   j += ",\"house\":" + house::configJson(secrets);   // the lights' MQTT password only with the secrets

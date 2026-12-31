@@ -9,6 +9,12 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   the board (chip v3.2): the XL draws all 32 keys in 0.17 s. DMX output and Wi-Fi not tested yet.
 - P4 boards: the Update page shows the separate Wi-Fi chip's firmware version and can update it
   (Wi-Fi is unreliable or dead with the version these boards ship with).
+- Fix: restoring a backup left out what Off does to the house lights.
+- Fix: saving a zone on the Lights page turned it into a scene, so it left the deck's zone row.
+  Its Zone switch in the preset editor puts it back.
+- Fix: backups didn't include which presets are zones.
+- Deck −/+: every 10 % step now changes the XL's backlight (50 to 80 % looked the same). Settings
+  below 100 % are a little dimmer than before at the same number; the maximum is in Settings.
 - Kasa switches work over wired Ethernet too (they were only checked while Wi-Fi was connected).
 - Shorter build file names, version first: `xl-0.16.0-4-ota.bin` (P4), `xl-0.16.0-4-feather-s3-ota.bin`.
 - Power-up brings back the Lights −/+ brightness (it always came back at 100 %). With the grand

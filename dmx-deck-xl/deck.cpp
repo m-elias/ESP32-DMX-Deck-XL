@@ -124,6 +124,15 @@ void setMaxBrightness(int pct) {
   s_maxBright = constrain(pct, 10, 100); prefs.putInt("maxbr", s_maxBright);
   if (s_bright > s_maxBright) { s_bright = (int)s_maxBright; s_brightDirty = true; prefs.putInt("bright", s_bright); }
 }
+// The XL's backlight hardly changes between 50 and 80 of what it's sent (seen on the
+// deck, up and down alike), so the shown 10-100 % skips that stretch: ten steps that each
+// make a visible difference.
+static uint8_t backlight(int pct) {
+  static const uint8_t SEND[] = {10, 17, 23, 30, 37, 43, 50, 87, 93, 100};   // for 10, 20 ... 100 %
+  pct = constrain(pct, 10, 100);
+  const int i = pct / 10 - 1, part = pct % 10;
+  return part ? SEND[i] + (SEND[i + 1] - SEND[i]) * part / 10 : SEND[i];
+}
 void brightnessStep(int dir) {
   int b = constrain(s_bright + (dir > 0 ? 10 : -10), 10, (int)s_maxBright);
   if (b == s_bright) return;
@@ -929,7 +938,7 @@ static void deckTask(void *) {
     }
 
     if (blinkPhase < 0 && s_brightDirty.exchange(false)) {
-      uint8_t b[32] = { 0x03, 0x08, (uint8_t)s_bright };
+      uint8_t b[32] = { 0x03, 0x08, backlight(s_bright) };
       if (!setFeature(b, 32)) { s_errors++; s_brightDirty = true; }
     }
 
@@ -941,7 +950,7 @@ static void deckTask(void *) {
     if (blinkPhase >= 0 && (!phaseAt || millis() - phaseAt >= BLINK_MS)) {
       if (phaseAt && ++blinkPhase >= presets::blinks() * 2) { blinkPhase = -1; s_brightDirty = true; }
       else {
-        uint8_t b[32] = { 0x03, 0x08, (uint8_t)(blinkPhase % 2 == 0 ? 0 : (int)s_bright) };
+        uint8_t b[32] = { 0x03, 0x08, (uint8_t)(blinkPhase % 2 == 0 ? 0 : backlight(s_bright)) };
         setFeature(b, 32);
         phaseAt = millis();
       }

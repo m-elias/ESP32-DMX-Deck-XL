@@ -14,4 +14,6 @@ namespace wifichip {
 String json();            // what the Update page's card shows
 String check();           // ask the chip its version (in the background); "" = started
 String update();          // download, check, write, restart (in the background); "" = started
+bool updating();          // from the download to the restart
+bool writing();           // the chip is being written: leave Wi-Fi alone (skip webui::loop())
 }
