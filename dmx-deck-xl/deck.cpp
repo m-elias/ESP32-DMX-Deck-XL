@@ -202,7 +202,7 @@ Face faceFor(int k, bool web) {
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
     // it saves the changes into it).
     else if (presets::playing(n) && presets::manual()) { f.bg = 0x5B3F8C; f.fg = 0xFFFFFF; }
-    else if (presets::lit(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
+    else if (presets::playing(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
     return f;
   }
   if (r == R_CHANNEL) {
@@ -783,7 +783,7 @@ static void onKey(int k) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
         if (s_presetHoldKey == j) { s_presetHoldKey = -1; s_presetHolding = false; }
-        if (!presets::lit(presetForKey(j))) presets::recall(presetForKey(j));
+        if (!presets::playing(presetForKey(j))) presets::recall(presetForKey(j));
         presets::toggle(n);
         return;
       }

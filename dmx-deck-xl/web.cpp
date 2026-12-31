@@ -300,9 +300,7 @@ static void addPresetRoutes() {
     if (e.isEmpty() && r->hasParam("house", true)) e = house::saveLook(intArg(r, "n", 0), formArg(r, "house"));
     // "Save faders to a preset": the house lights set by what's playing go in too
     // (as holding a preset key on the deck does).
-    if (e.isEmpty() && r->hasParam("zones", true)) presets::setZonesOf(intArg(r, "n", 0), strtoul(formArg(r, "zones").c_str(), nullptr, 10));
     if (e.isEmpty() && formArg(r, "stage") == "1") {
-      presets::setZonesOf(intArg(r, "n", 0), presets::playingZones());
       if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u);
       house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master());
     }
@@ -406,7 +404,7 @@ void appBackup(String &j, bool secrets) {
     for (int i = 0; i < presets::CHANNELS; i++) { if (i) j += ','; j += String(s.level[i]); }
     j += "],\"fade\":" + (s.fadeDs == presets::FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
     j += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(presets::isZone(n) ? "true" : "false") +
-         ",\"zones\":" + String(presets::zonesOf(n)) + ",\"house\":" + house::lookJson(n) + "}";
+         ",\"house\":" + house::lookJson(n) + "}";
   }
   j += "]";
   j += ",\"house\":" + house::configJson(secrets);   // the lights' MQTT password only with the secrets

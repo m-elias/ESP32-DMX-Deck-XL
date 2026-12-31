@@ -18,8 +18,6 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   the router gives Ethernet.
 - Fix: a dimmer turned on from its deck key could stay at 0 %, and Lights −/+ didn't change it. It
   now comes on at its last set level (at least 10 %) and follows Lights −/+.
-- A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
-  zone's lights out of it (or puts them back). Save a scene again to have it know its zones.
 - Fix: holding a preset key to save what's playing kept house lights from the preset's old settings.
   They're now saved as they are: a light the preset turned on goes in as off if it's off, and a
   scene also takes in any house light that's on.
