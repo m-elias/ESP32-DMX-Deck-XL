@@ -295,6 +295,7 @@ static void addPresetRoutes() {
     String fade = formArg(r, "fade"); fade.trim();
     uint16_t fadeDs = fade.isEmpty() ? presets::FADE_DEFAULT : (uint16_t)lroundf(fade.toFloat() * 10);
     String op = formArg(r, "op"), zone = formArg(r, "zone");
+    const bool fresh = presets::blank(intArg(r, "n", 0));     // before it's saved
     String e;
     if (intArg(r, "n", 0) == 1) {               // Off: only its house lights can change (admin)
       if (auth::roleOf(r) != auth::Role::Admin) e = "Only the admin can change preset 1 (Off).";
@@ -307,8 +308,8 @@ static void addPresetRoutes() {
     if (e.isEmpty() && r->hasParam("zones", true)) presets::setZonesOf(intArg(r, "n", 0), strtoul(formArg(r, "zones").c_str(), nullptr, 10));
     if (e.isEmpty() && formArg(r, "stage") == "1") {
       presets::setZonesOf(intArg(r, "n", 0), presets::playingZones());
-      if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u);
-      house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master());
+      if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u, fresh);
+      house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master(), fresh);
     }
     // Saved while previewed on stage: the stage now shows this preset.
     if (e.isEmpty() && formArg(r, "activate") == "1") presets::setActive(intArg(r, "n", 0));

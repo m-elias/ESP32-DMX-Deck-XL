@@ -48,6 +48,9 @@ static std::atomic<int>  s_houseHoldKey{-1};
 static std::atomic<uint32_t> s_houseHoldAt{0};
 static std::atomic<int>  s_presetHoldKey{-1};       // key being held (its recall waits for release)
 static std::atomic<int>  s_trimKey{-1};             // held preset key being trimmed with Lights -/+
+// A scene's key held: the house keys show what that scene does with each light, and a tap changes it.
+static std::atomic<int>  s_sceneKey{-1};
+static std::atomic<uint32_t> s_sceneAt{0};
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
 static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key went down
 static std::atomic<int>  s_savedKey{-1};
@@ -220,6 +223,21 @@ Face faceFor(int k, bool web) {
     const bool on = dmx::get(presets::firstChannel() + k) > 0;
     f.bg = on ? LIT_BG : OFF_BG; f.fg = on ? 0x000000 : OFF_FG;
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
+    return f;
+  }
+  if (const int sk = s_sceneKey; r == R_HOUSE && !web && sk >= 0 && millis() - s_sceneAt >= HOLD_SHOW_MS) {
+    // "Under\nBalcony\nLeave": two lines of name at most
+    const house::LookKey l = house::lookKey(presetForKey(sk), k % COLS);
+    if (!l.name[0]) { f.text[0] = 0; return f; }
+    String nm = l.name;
+    if (nm.length() > 14) { const int sp = nm.lastIndexOf(' ', 14); nm = nm.substring(0, sp > 0 ? sp : 14); }
+    char st[8];
+    if (l.mode == house::On && l.level) snprintf(st, sizeof(st), "%d%%", max(1, (l.level * 100 + 127) / 255));
+    else strlcpy(st, l.mode == house::On ? "On" : l.mode == house::Off ? "Off" : "Leave", sizeof(st));
+    snprintf(f.text, sizeof(f.text), "%s\n%s", nm.c_str(), st);
+    if (l.mode == house::On) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
+    else if (l.mode == house::Off) { f.bg = 0x3A3A3A; f.fg = 0xFFFFFF; }
+    else { f.bg = 0x000000; f.fg = 0x8FA3B8; }                     // Leave: no tile
     return f;
   }
   if (r == R_HOUSE) {
@@ -800,6 +818,7 @@ static void onKey(int k) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
         if (s_presetHoldKey == j) { s_presetHoldKey = -1; s_presetHolding = false; }
+        s_sceneKey = -1;
         if (!presets::lit(presetForKey(j))) presets::recall(presetForKey(j));
         presets::toggle(n);
         return;
@@ -808,10 +827,21 @@ static void onKey(int k) {
     // Any preset but Off: wait for release. A tap plays a scene alone, or adds a zone
     // to what's playing (takes it out if it's in); held 3 s saves what's playing into
     // it; let go in between = nothing. Off plays at once.
-    if (!con && n >= 2) { s_presetHoldKey = k; return; }
+    if (!con && n >= 2) {
+      if (!presets::isZone(n)) { s_sceneAt = millis(); s_sceneKey = k; }
+      s_presetHoldKey = k; return;
+    }
     presets::recall(n);                                             // ignored while the console is in control
   }
   else if (r == R_CHANNEL) channelTap(k);
+  else if (const int sk = s_sceneKey; r == R_HOUSE && !con && sk >= 0 && (s_keysDown & (1u << sk))) {
+    // A scene's key held: Leave <-> as the light is now, in that scene only. Its key then
+    // neither saves nor plays; the lights themselves don't change.
+    if (s_presetHoldKey == sk) { s_presetHoldKey = -1; s_presetHolding = false; }
+    s_sceneAt = millis() - HOLD_SHOW_MS;                       // show it at once
+    house::deckLook(presetForKey(sk), k % COLS, presets::grandMaster() ? 100 : presets::master());
+    presets::lookChanged();
+  }
   else if (r == R_HOUSE) {                                     // on/off when let go; held: pin (deck task)
     const int was = s_houseHoldKey;
     if (was >= 0) houseTap(was % COLS);                        // two at once: the first one is a tap
@@ -842,7 +872,7 @@ static void onKey(int k) {
     if (auth::approvalPending()) auth::approve("on the deck");
     else s_addrUntil = millis() + 6000;
   }
-  else if (r == R_PAGE) togglePage();
+  else if (r == R_PAGE) { s_presetHoldKey = -1; s_presetHolding = false; s_sceneKey = -1; togglePage(); }   // a held key isn't that preset on the other page
   else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
   else if (r == R_HOUSE_OFF) house::allOff();
   else if (r == R_REVERT) { if (!con) presets::revert(); }
@@ -949,6 +979,7 @@ static void deckTask(void *) {
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
+    { const int sk = s_sceneKey; if (sk >= 0 && !(s_keysDown & (1u << sk))) s_sceneKey = -1; }
     { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
 
     // A house light key: see PIN_HOLD_MS. Let go in between = nothing.

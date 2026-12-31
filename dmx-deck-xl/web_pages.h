@@ -648,7 +648,7 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
           </label>
           <label class="row" id="zoneRow" style="justify-content:space-between;cursor:pointer;margin-top:10px">
             <span>Zone (row 2 of the deck: a tap adds it to what's playing)</span>
-            <input type="checkbox" id="zoneEdit" onchange="checkDirty()" style="width:28px;height:28px;flex:none">
+            <input type="checkbox" id="zoneEdit" onchange="zoneSet()" style="width:28px;height:28px;flex:none">
           </label>
         </div>
         <div>
@@ -667,7 +667,7 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
   </div>
   <div class="card house" id="houseEd" style="display:none">
     <h2>House lights in this preset</h2>
-    <p class="hint">Leave = recalling this preset doesn't touch that light. Lights −/+ also dims the dimmers it turns on.</p>
+    <p class="hint" id="hEdHint"></p>
     <div class="hrows" id="hEdRows"></div>
   </div>
 </div>
@@ -972,7 +972,7 @@ function capture(){ setLevels(data.raw||data.stage); note('Copied the levels on 
 function copyFrom(){             // levels and house lights (as that preset has them)
   const n=+$('copyFrom').value; if(!n) return;
   const src=data.presets[n-1];
-  if(src.house&&src.house.length&&(data.hdev||[]).length){ ed.house=src.house.map(x=>x.slice()); renderHouseEd(); hPreview(); }
+  if(!$('zoneEdit').checked&&src.house&&src.house.length&&(data.hdev||[]).length){ ed.house=src.house.map(x=>x.slice()); renderHouseEd(); hPreview(); }
   setLevels(src.levels); $('copyFrom').value='';
 }
 function setPreview(){
@@ -1042,12 +1042,20 @@ function renderHouse(){
 }
 // Edit a preset: Leave / Off / On (dimmers: Level, with a fader) for each light.
 function renderHouseEd(){
+  const z=$('zoneEdit').checked;          // a zone leaves them all alone
+  $('hEdHint').textContent=z?'A zone only sets stage lights: it leaves the house lights as they are.':'Leave = recalling this preset doesn\'t touch that light. Lights −/+ also dims the dimmers it turns on.';
   hEdHtml=morph($('hEdRows'),(data.hdev||[]).map(d=>{
     const h=ed.house[d.s]||[0,0], dim=d.type=='dimmer';
-    const seg=['Leave','Off',dim?'Level':'On'].map((t,m)=>`<button class="${h[0]==m?'on':''}" onclick="hSetMode(${d.s},${m})">${t}</button>`).join('');
+    const seg=['Leave','Off',dim?'Level':'On'].map((t,m)=>`<button class="${h[0]==m?'on':''}"${z?' disabled style="opacity:.4;cursor:default"':''} onclick="hSetMode(${d.s},${m})">${t}</button>`).join('');
     const lv=dim&&h[0]==2?`<div class="lvl"><input type="range" min="1" max="255" value="${h[1]||255}" oninput="hSetLevel(${d.s},this.value)"><span class="v" id="hv${d.s}">${Math.round((h[1]||255)/2.55)}</span></div>`:'';
     return `<div class="hrow"><span class="hn">${esc(d.name)}</span><div class="seg">${seg}</div>${lv}</div>`;
   }),hEdHtml);
+}
+// Zone ticked: every house light to Leave; unticked again: back as they were.
+function zoneSet(){
+  if($('zoneEdit').checked){ ed.hkeep=ed.house; ed.house=ed.house.map(()=>[0,0]); }
+  else if(ed.hkeep){ ed.house=ed.hkeep; ed.hkeep=null; }
+  checkDirty(); renderHouseEd(); hPreview();
 }
 function hSetMode(s,m){
   const d=(data.hdev||[]).find(x=>x.s==s); if(!d||!ed.house[s]) return;

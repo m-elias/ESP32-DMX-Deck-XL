@@ -78,6 +78,8 @@ uint32_t zonesOf(int n);          // the zones scene n was saved with
 void setZonesOf(int n, uint32_t zones);
 void revert();                    // drop changes made by hand: what's playing, as saved
 bool playing(int n);              // n is part of what's playing
+bool blank(int n);                // never saved, or nothing in it: saving into it takes in any house light
+void lookChanged();               // a preset's house lights were changed on the deck
 void trim(int n, int dir);        // Lights -/+ for playing preset n only (dir -1/+1 by the Lights step; 0 = as saved)
 int  trimOf(int n);               // its trim in % (100 = as saved)
 bool combined();                  // more than one preset playing

@@ -19,13 +19,18 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: a dimmer turned on from its deck key could stay at 0 %, and Lights −/+ didn't change it. It
   now comes on at the Lights −/+ brightness (at least 10 %) and follows it.
 - Hold a house light's key for 2 s to pin it (blue frame and a pin): recalling a preset, Off included,
-  then leaves it as it is. Hold again to unpin; a restart clears the pins. A quick press still switches it.
+  then leaves it as it is, and saving a preset doesn't change what it has for it. Hold again to unpin; a restart clears the pins. A quick press still switches it.
 - Off's key is only green while no unpinned house light is on.
 - A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
   zone's lights out of it (or puts them back). Save a scene again to have it know its zones.
 - Fix: holding a preset key to save what's playing kept house lights from the preset's old settings.
-  They're now saved as they are: a light the preset turned on goes in as off if it's off, and a
-  scene also takes in any house light that's on.
+  They're now saved as they are: a light the preset turned on goes in as off if it's off. Lights the
+  preset is set to Leave stay that way; a blank scene takes in any house light that's on.
+- Zones leave house lights alone: playing one no longer changes them, saving one doesn't store them, and the
+  preset editor grays them out. A light a scene leaves alone keeps following Lights −/+.
+- Fix: with the grand master below 100 %, house dimmers jumped to a scene's level instead of fading.
+- Hold a scene's key: the house light keys show what the scene does with each one (On, Off, a level or
+  Leave). Tapping one switches it between Leave and how the light is now.
 - Fix: holding a zone's key and pressing Lights −/+ dimmed everything, and went on to save, when the
   zone was lit as part of a scene. It now changes that zone only, up to its brightest light at
   full on stage. With a scene's key held, Lights −/+ does nothing.

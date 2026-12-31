@@ -171,9 +171,15 @@ Page 2 (Lights):
   e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key
   turns them all off if any is on, else all on (at the Lights −/+ brightness, at least
   10 %, and following it).
+- **Zones leave house lights alone:** only scenes and Off control them.
+- **Which house lights a scene controls:** hold the scene's key and the house light keys show what
+  it does with each: On, Off, a level, or Leave (playing it doesn't touch that light). Tap one
+  while holding to switch it between Leave and how the light is now. Only that setting changes, and
+  the hold then doesn't save or play. Tap within 3 s of pressing the scene's key, or it saves. (Off:
+  in the preset editor.)
 - **Pin a house light:** hold its key 2 s (also on the Lights page). It gets a blue frame and a pin,
   and playing a preset, Off included, then leaves that light as it is. Its own key, House off and,
-  for dimmers, Lights −/+ still work, and saving a preset stores it like any other light. Hold
+  for dimmers, Lights −/+ still work. Saving a preset doesn't change what it has for a pinned light. Hold
   again to unpin; a restart clears all pins.
 - **Status:** shows Status, Console or Held. Press it to see how to reach the web
   page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
@@ -195,8 +201,8 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed;
   its key isn't green while a house light that isn't pinned is on.
   Hold any preset's key (not Off) 3 s to save what's playing into it (brightness, a combination
-  and the house lights as they are included: the ones the preset sets, and for a scene
-  also any other that's on); brightness goes back to 100 % with no visible change
+  and the house lights as they are included: the ones the preset sets, not the ones on Leave;
+  a blank scene takes in any that's on); brightness goes back to 100 % with no visible change
   (with Lights −/+ set to stay, the brightness stays and isn't saved into the preset).
   Within 30 s, with nothing changed on stage, holding it again undoes that save
   ("Hold to undo"); the Lights page has "Undo save" until the next save.
@@ -259,7 +265,7 @@ ESPHome name. They show on the Lights page under the faders: dimmers as faders
 that isn't connected shows as offline; nothing waits for it, so the deck and DMX
 work the same with Wi-Fi down.
 
-In the preset editor, each preset can leave each light alone (the default), turn it off, or turn it
+In the preset editor, each scene (and Off) can leave each light alone (the default), turn it off, or turn it
 on (dimmers: at a level, with the preset's fade). Lights −/+ also dims the
 dimmers the active preset, or their deck key, turned on.
 
