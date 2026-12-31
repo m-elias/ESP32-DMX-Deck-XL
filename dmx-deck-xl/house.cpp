@@ -48,6 +48,12 @@ static bool    s_scaled[LIGHTS];
 static bool    s_ctrl[LIGHTS];      // the playing preset(s) set this light (not Leave)
 static float   s_base[LIGHTS];
 static int     s_master = 100;
+// Dimmers: the level (at master 100 %) last asked for by a preset, the page or at the light;
+// 0 = none yet. The deck key turns it on at this: the level the dimmer reports while off can
+// be the last step of a fade down, next to nothing.
+static uint8_t s_keep[LIGHTS];
+static uint8_t atFull(int level) { return (uint8_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1, 255); }
+constexpr int KEY_ON_MIN = 26;       // the deck key turns a dimmer on at 10 % or more, so it's seen to work
 
 static void logf(const char *fmt, ...) {
   char buf[160];
@@ -154,6 +160,7 @@ static void checkHand(int s) {
   const bool dim = s_dev[s].type == Dimmer;
   if (l.on == s_cmdOn[s] && !(dim && l.on && abs((int)l.level - (int)s_cmdLevel[s]) > 4)) return;
   commanded(s, l.on, l.level);                 // the new state is the one to compare with now
+  if (dim && l.on) s_keep[s] = atFull(l.level);
   if (dim && s_scaled[s])                       // Lights -/+ and saving start from it
     s_base[s] = l.on ? (s_master > 0 ? l.level * 100.0f / s_master : l.level) : 0;
   logf("%s changed at the light (%s)", s_dev[s].name, l.on ? (dim ? (String(lroundf(l.level / 2.55f)) + " %").c_str() : "on") : "off");
@@ -468,6 +475,7 @@ void set(int slot, int value) {
   want(slot, value > 0, value, 0);
   // Changing a light the playing preset sets: the preset key shows it was changed by hand.
   if (s_ctrl[slot]) presets::markManual();
+  if (s_dev[slot].type == Dimmer && value > 0) s_keep[slot] = atFull(value);
   // A dimmer the preset is scaling: this is its new level at the current master.
   if (s_dev[slot].type == Dimmer && s_scaled[slot])
     s_base[slot] = s_master > 0 ? value * 100.0f / s_master : value;
@@ -521,9 +529,12 @@ void deckTap(int i) {
   for (int j = 0; j < n; j++) anyOn |= s_live[sl[j]].on;
   for (int j = 0; j < n; j++) {
     const int s = sl[j];
-    const int v = anyOn ? 0 : (s_dev[s].type == Dimmer ? (s_live[s].level ? s_live[s].level : 255) : 1);
-    want(s, v > 0, v, 0);
-    if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = s_master > 0 ? v * 100.0f / s_master : v;
+    if (s_dev[s].type != Dimmer) { want(s, !anyOn, !anyOn, 0); continue; }
+    if (anyOn) { want(s, false, 0, 0); if (s_scaled[s]) s_base[s] = 0; continue; }
+    // On at its own level and the current brightness; from now on Lights -/+ dims it, whether
+    // or not the playing preset set it (the deck has no other way to).
+    s_scaled[s] = true; s_base[s] = s_keep[s] ? s_keep[s] : 255;
+    want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
 }
@@ -633,7 +644,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
-    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_kip[s] = "";
+    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_keep[s] = 0; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
@@ -722,7 +733,7 @@ static void applyLocked(const Look &l, uint16_t fadeDs) {
     if (!s_dev[s].type || l.mode[s] == Leave) continue;
     const bool dim = s_dev[s].type == Dimmer, on = l.mode[s] == On;
     want(s, on, dim ? (on ? l.level[s] : 0) : on, min<uint16_t>(fadeDs, 600));
-    if (dim && on) { s_scaled[s] = true; s_base[s] = l.level[s]; }
+    if (dim && on) { s_scaled[s] = true; s_base[s] = s_keep[s] = l.level[s]; }
   }
 }
 

@@ -218,7 +218,7 @@ Face faceFor(int k, bool web) {
   if (r == R_HOUSE) {
     const house::DeckKey h = house::deckKey(k % COLS);
     if (!h.name[0]) { f.text[0] = 0; return f; }
-    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, (h.level * 100 + 127) / 255);
+    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
     else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }

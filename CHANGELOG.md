@@ -16,6 +16,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: backups didn't include which presets are zones.
 - Fix: plugging Ethernet back in left the device on Wi-Fi when Wi-Fi's fixed address is the one
   the router gives Ethernet.
+- Fix: a dimmer turned on from its deck key could stay at 0 %, and Lights −/+ didn't change it. It
+  now comes on at its last set level (at least 10 %) and follows Lights −/+.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and
   its signal.
