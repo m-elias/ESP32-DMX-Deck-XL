@@ -60,7 +60,8 @@ int scaleToFull();                // each preset's brightest channel to 100 % (k
 bool   undoByHold(int n);
 bool   undoReady(int n);          // holding preset n now would undo (for the key text)
 // A live fader on the web page (channel index 0..channels()-1, output level 0-255).
-void liveSet(int i, uint8_t v);
+void liveSet(int i, uint8_t v, bool atMaster = false);
+void channelToggle(int i);        // a light's own key: on at the master's brightness, or off
 bool manual();                    // the stage was changed by hand since the last recall
 void markManual();                // a light the playing preset sets was changed by hand (house lights)
 bool atMax();                     // Brighter can't go further (every lit channel is at full)

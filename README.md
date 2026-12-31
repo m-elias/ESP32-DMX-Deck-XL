@@ -164,7 +164,8 @@ Page 2 (Lights):
   can't show (more than 7 scenes or 8 zones) can still be edited from the list
   in **Edit a preset**.
 - **Each light** (page 2): the DMX channels in use, by their names from Settings
-  (or "Ch 1"…). A tap turns the light on at full over what's playing, or off.
+  (or "Ch 1"…). A tap turns the light on over what's playing, at the brightness
+  Lights −/+ is at (and it follows them), or off.
 - **House lights** (row 3, both pages): the on/off switches in page order, then
   all the dimmers together on the last key (named by what their names start with,
   e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key

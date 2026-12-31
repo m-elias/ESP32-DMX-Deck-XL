@@ -144,10 +144,10 @@ void brightnessStep(int dir) {
   prefs.putInt("bright", b);
 }
 
-// Each light on its own key (page 2): on at full over what's playing, or off.
+// Each light on its own key (page 2): on (at the Lights -/+ brightness) over what's playing, or off.
 void channelTap(int i) {
   if (i < 0 || i >= presets::channels() || dmx::mode() == dmx::Mode::Console) return;
-  presets::liveSet(i, dmx::get(presets::firstChannel() + i) ? 0 : 255);
+  presets::channelToggle(i);
 }
 void houseTap(int i) { house::deckTap(i); }
 void housePin(int i) { house::deckPin(i); }

@@ -553,7 +553,8 @@ bool atMax() {
 bool manual() { return s_manual; }
 void markManual() { if (s_active) { s_manual = true; s_stageChanges++; } }
 
-void liveSet(int i, uint8_t v) {
+// atMaster: v is the level at master 100 %, so it comes on at the brightness now, like a preset.
+void liveSet(int i, uint8_t v, bool atMaster) {
   if (i < 0 || i >= s_count || dmx::mode() == dmx::Mode::Console) return;
   const uint32_t now = millis();
   portENTER_CRITICAL(&fmux);
@@ -565,14 +566,23 @@ void liveSet(int i, uint8_t v) {
   }
   if (!f_engaged) { for (int k = 0; k < CHANNELS; k++) f_to[k] = k < s_count ? dmx::get(s_first + k) : 0; f_engaged = true; s_master = 100; m_now = 100; }
   m_ramping = false; m_now = s_master;
-  if (m_now < 1) {                     // at 0 %: nothing is lit, start again from 100 %
+  if (m_now < 1 && !(atMaster && s_grand)) {   // at 0 %: nothing is lit, start again from 100 %
     for (int k = 0; k < CHANNELS; k++) f_to[k] = 0;
     s_master = 100; m_now = 100;
   }
-  f_to[i] = v * 100.0f / m_now;
+  if (atMaster) { f_to[i] = v; v = capOut(i, v * m_now / 100.0f); }
+  else f_to[i] = v * 100.0f / m_now;
   portEXIT_CRITICAL(&fmux);
   dmx::set(s_first + i, capOut(i, v)); s_stageChanges++;
   s_manual = true; s_held = false;
+}
+
+// A light's own key: on at full times the master, or off. With a grand master at 0 % nothing
+// shows, so there it goes by what's set.
+void channelToggle(int i) {
+  if (i < 0 || i >= s_count) return;
+  const bool on = s_grand && s_master == 0 && f_engaged ? f_to[i] > 0 : dmx::get(s_first + i) > 0;
+  liveSet(i, on ? 0 : 255, true);
 }
 
 int undoPreset() { return s_undoN; }
