@@ -221,9 +221,11 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   (a grand master: the keys are orange in this mode, and presets play at their saved
   levels times it; Settings > DMX can scale presets saved dimmed so each one's
   brightest light is 100 %).
-- **One preset's level:** hold a playing preset's key and press Lights −/+ to change
-  just that preset (say one zone of a combination); both Lights keys put it back as
-  saved. It lasts until that preset is played alone; holding a key to save keeps it. **Fade:** cycles Fast / Normal / Slow.
+- **One zone's or the house dimmers' level:** hold its lit key and press Lights −/+ to change just
+  that one, up to full whatever Lights is at (a zone lit as part of a scene too). Both Lights keys
+  put it back. The hold then doesn't save or pin. A zone's change lasts until a scene or Off is
+  played, the dimmers' until a preset is played that sets them (not if pinned); holding a preset's
+  key to save keeps it. With a scene's key held, Lights −/+ does nothing. **Fade:** cycles Fast / Normal / Slow.
 - **Deck −/+** (page 2): the deck's own backlight, up to the maximum set
   in Settings (default 50 %).
 - **Lock** (page 1): hold 2 s to lock or unlock (the key fills red towards locking, drains

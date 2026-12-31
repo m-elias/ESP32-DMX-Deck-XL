@@ -62,6 +62,7 @@ struct DeckKey {
 DeckKey deckKey(int i);
 void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
 void    deckPin(int i);                  // key held: presets leave its light(s) alone, or set them again
+void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
 bool    unpinnedOn();                    // a light that isn't pinned is on
 bool    anyOn();                         // any house light on
 void    allOff();                        // every house light off

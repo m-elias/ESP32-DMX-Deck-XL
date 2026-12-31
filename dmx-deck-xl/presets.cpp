@@ -357,18 +357,22 @@ static uint32_t zonesIn(uint32_t mask) {
   for (int n = 2; n <= COUNT; n++) if ((mask & pbit(n)) && !isZone(n)) z |= s_in[n];
   return z & s_zones & ~mask;
 }
-// Preset n's level for channel i, without the zones taken out of it.
+// Preset n's level for channel i, without the zones taken out of it and with its zones' trims.
 static uint16_t levelIn(int n, int i) {
   const uint16_t v = s_preset[n - 1].level[i];
   const uint32_t in = isZone(n) ? 0 : s_in[n] & s_zones;
-  if (!v || !(in & s_out)) return v;
+  if (!v || !in) return v;
   bool out = false;
+  float top = 0, trimmed = 0;                                 // highest among its zones with this channel, before and after trims
   for (int z = 2; z <= COUNT; z++) {
-    if (!(in & pbit(z)) || !s_preset[z - 1].level[i]) continue;
-    if (!(s_out & pbit(z))) return v;                         // another of its zones has it too
-    out = true;
+    const uint16_t zl = in & pbit(z) ? s_preset[z - 1].level[i] : 0;
+    if (!zl) continue;
+    if (s_out & pbit(z)) { out = true; continue; }
+    top = max(top, (float)zl);
+    trimmed = max(trimmed, zl * (100 + s_trimD[z]) / 100.0f);
   }
-  return out ? 0 : v;
+  if (!top) return out ? 0 : v;                               // no zone has it, or only ones taken out
+  return min<long>(LEVEL_MAX, lroundf(v * trimmed / top));
 }
 static uint16_t fadeOf(int n) {
   const uint16_t own = s_preset[n - 1].fadeDs;
@@ -383,9 +387,10 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs) {
   const Preset &s = s_preset[lead - 1];
   const bool trimOnly = fadeDs >= 0;
   const uint16_t ds = trimOnly ? fadeDs : fadeOf(lead);
-  for (int n = 1; n <= COUNT; n++) if (!keepTrim || !(mask & pbit(n))) s_trimD[n] = 0;
   if (!keepTrim) s_out = 0;
   s_out &= zonesIn(mask);
+  const uint32_t litNow = mask | (zonesIn(mask) & ~s_out);
+  for (int n = 1; n <= COUNT; n++) if (!keepTrim || !(litNow & pbit(n))) s_trimD[n] = 0;
   uint16_t lv[CHANNELS] = {0};
   for (int n = 1; n <= COUNT; n++)
     if (mask & pbit(n))
@@ -441,14 +446,19 @@ void toggle(int n) {
   }
 }
 
-// Lights -/+ for one playing preset only (deck: hold its key and press Lights -/+).
+// Lights -/+ for one lit zone only (deck: hold its key and press Lights -/+), also one that's
+// lit as part of the playing scene.
 void trim(int n, int dir) {
-  if (n < 2 || n > COUNT || !playing(n) || s_held || dmx::mode() == dmx::Mode::Console) return;
+  if (!isZone(n) || !lit(n) || s_held || dmx::mode() == dmx::Mode::Console) return;
   int t = 100 + s_trimD[n];
-  if (dir > 0) {                                              // stop once its brightest channel is at full
-    uint16_t top = 0;
-    for (int i = 0; i < s_count; i++) top = max(top, s_preset[n - 1].level[i]);
-    if (!top || top * t / 100 >= 255) return;
+  if (dir > 0) {                                              // stop once its brightest channel is at full on stage
+    float top = 0;
+    for (int m = 2; m <= COUNT; m++) {                        // its own levels, or the scene's it's in
+      if (!(s_combo & pbit(m)) || (m != n && (isZone(m) || !(s_in[m] & pbit(n))))) continue;
+      for (int i = 0; i < s_count; i++)
+        if (s_preset[n - 1].level[i]) top = max(top, (float)s_preset[m - 1].level[i]);
+    }
+    if (!top || top * t / 100 * s_master / 100 >= 254.5f) return;
   }
   t = dir ? constrain(t + dir * (int)s_masterStep, 0, 400) : 100;   // 0: back to as saved
   if (t == 100 + s_trimD[n]) return;
@@ -516,6 +526,7 @@ void saveFromStage(int n, const char *where) {
     f_fading = false; f_engaged = true; s_master = 100; m_now = 100; m_ramping = false;
   }
   portEXIT_CRITICAL(&fmux);
+  memset(s_trimD, 0, sizeof(s_trimD));                       // the trims are in the saved levels now
   s_masterChangedAt = 0; s_active = n; s_combo = pbit(n); s_out = 0; rememberPreset(n, 0); s_manual = false;
   s_undoStage = ++s_stageChanges;
   s_version++;

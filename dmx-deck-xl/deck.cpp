@@ -819,16 +819,18 @@ static void onKey(int k) {
   }
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
     const int other = keyOf(s_page, r == R_LIGHTS_DOWN ? R_LIGHTS_UP : R_LIGHTS_DOWN);
-    // A playing preset's key held down: Lights -/+ trims that preset only (both
-    // together: back to as saved). Its key then neither saves nor recalls.
+    // A zone's or the house dimmers' key held down: Lights -/+ changes that one only (both
+    // together: back to as it was), if it's lit. With a scene's or a switch's key held they do
+    // nothing. The held key then neither saves, pins, recalls nor switches.
     int held = -1;
-    for (int j = 0; j < KEYS && !con; j++)
-      if ((s_keysDown & (1u << j)) && roleOf(j) == R_PRESET && presetForKey(j) >= 2 && presets::playing(presetForKey(j))) { held = j; break; }
+    for (int j = 0; j < KEYS && !con && held < 0; j++)
+      if ((s_keysDown & (1u << j)) && ((roleOf(j) == R_PRESET && presetForKey(j) >= 2) || roleOf(j) == R_HOUSE)) held = j;
     if (held >= 0) {
+      const int dir = other >= 0 && (s_keysDown & (1u << other)) ? 0 : r == R_LIGHTS_UP ? 1 : -1;
       if (s_presetHoldKey == held) { s_presetHoldKey = -1; s_presetHolding = false; }
-      s_trimKey = held;
-      const bool both = other >= 0 && (s_keysDown & (1u << other));
-      presets::trim(presetForKey(held), both ? 0 : r == R_LIGHTS_UP ? 1 : -1);
+      if (s_houseHoldKey == held) s_houseHoldKey = -1;
+      if (roleOf(held) == R_HOUSE) house::deckTrim(held % COLS, dir, presets::masterStepPct());
+      else if (const int n = presetForKey(held); presets::isZone(n) && presets::lit(n)) { s_trimKey = held; presets::trim(n, dir); }
     }
     else if (con) {}
     else if (other >= 0 && (s_keysDown & (1u << other))) presets::masterReset();   // both together: 100 %

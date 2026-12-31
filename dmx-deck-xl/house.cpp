@@ -52,6 +52,8 @@ static int     s_master = 100;
 // 0 = none yet. The deck key turns it on at this: the level the dimmer reports while off can
 // be the last step of a fade down, next to nothing.
 static uint8_t s_keep[LIGHTS];
+// Changed with its key + Lights -/+: the level (at master 100 %) from before that; 0 = not changed.
+static float   s_was[LIGHTS];
 static uint8_t atFull(int level) { return (uint8_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1, 255); }
 // Pinned (deck: hold the light's key 2 s): recalling a preset, Off included, leaves it as it
 // is. Its own key, "House off", Lights -/+ and the page still work it, and saving takes it in
@@ -478,6 +480,7 @@ void set(int slot, int value) {
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_dev[slot].type) return;
   want(slot, value > 0, value, 0);
+  s_was[slot] = 0;
   // Changing a light the playing preset sets: the preset key shows it was changed by hand.
   if (s_ctrl[slot]) presets::markManual();
   if (s_dev[slot].type == Dimmer && value > 0) s_keep[slot] = atFull(value);
@@ -538,10 +541,37 @@ void deckTap(int i) {
     if (anyOn) { want(s, false, 0, 0); if (s_scaled[s]) s_base[s] = 0; continue; }
     // On at its own level and the current brightness; from now on Lights -/+ dims it, whether
     // or not the playing preset set it (the deck has no other way to).
-    s_scaled[s] = true; s_base[s] = s_keep[s] ? s_keep[s] : 255;
+    s_scaled[s] = true; s_base[s] = s_keep[s] ? s_keep[s] : 255; s_was[s] = 0;
     want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
+}
+
+// Its key held and Lights -/+ pressed: only this key's dimmers, up to full whatever the master is.
+void deckTrim(int i, int dir, int step) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return;
+  int sl[LIGHTS]; const int n = deckSlots(i, sl);
+  for (int j = 0; j < n; j++) {
+    const int s = sl[j];
+    if (s_dev[s].type != Dimmer) continue;
+    // Where it is, or is going: its own report is late while it's being changed.
+    const bool sent = s_cmdKnown[s] && (s_fade[s].active || millis() - s_cmdAt[s] < SETTLE_MS);
+    if (!s_live[s].online || !(sent ? s_cmdOn[s] : s_live[s].on)) continue;      // off: nothing to change
+    const int now = max(1L, lroundf((sent ? s_cmdLevel[s] : s_live[s].level) / 2.55f));
+    if (!s_scaled[s]) { s_scaled[s] = true; s_base[s] = s_master > 0 ? now * 255.0f / s_master : now * 2.55f; }
+    float base;
+    if (dir) {
+      if (!s_was[s]) s_was[s] = s_base[s];
+      const float v = constrain(now < step && dir > 0 ? step : now + dir * step, 1, 100) * 2.55f;
+      base = s_master > 0 ? v * 100.0f / s_master : v;
+    } else { if (!s_was[s]) continue; base = s_was[s]; s_was[s] = 0; }
+    s_base[s] = base; s_keep[s] = (uint8_t)constrain(lroundf(base), 1, 255);
+    const int out = constrain(lroundf(s_master > 0 ? base * s_master / 100.0f : base), 1, 255);
+    want(s, true, out, 0);
+    if (s_ctrl[s]) presets::markManual();
+    logf("deck: %s alone to %ld %%", s_dev[s].name, lroundf(out / 2.55f));
+  }
 }
 
 // The key held: pin its light(s), or let them go again.
@@ -766,7 +796,7 @@ static void applyLocked(const Look &l, uint16_t fadeDs) {
       if (s_scaled[s] && !presets::grandMaster()) s_base[s] *= was / 100.0f;
       continue;
     }
-    s_scaled[s] = false;
+    s_scaled[s] = false; s_was[s] = 0;
     s_ctrl[s] = s_dev[s].type && l.mode[s] != Leave;
     if (!s_dev[s].type || l.mode[s] == Leave) continue;
     const bool dim = s_dev[s].type == Dimmer, on = l.mode[s] == On;
@@ -859,6 +889,7 @@ void bake(int n, int pct) {
   std::lock_guard<std::mutex> lk(mtx);
   Look &l = s_look[n - 1];
   bool changed = false;
+  for (float &w : s_was) w = 0;                  // as it is now is what's saved
   for (int s = 0; s < LIGHTS; s++) {
     if (!s_dev[s].type) continue;
     const bool dim = s_dev[s].type == Dimmer;
