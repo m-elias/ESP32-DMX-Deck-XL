@@ -1,14 +1,14 @@
 # ESP32-DMX-Deck-XL
 
-A volunteer-friendly DMX lighting preset controller. An ESP32 with an
-isolated DMX shield sits in the DMX line next to an existing lighting
+A volunteer-friendly DMX lighting preset controller. An ESP32-P4 board with an
+isolated RS-485 module sits in the DMX line next to an existing lighting
 console. An Elgato Stream Deck XL (32 keys) gives one-touch presets plus
 direct control of every stage zone and house light, and a phone-friendly web
 page mirrors the deck and handles setup.
 
-> **Work in progress:** the Stream Deck XL shows no key pictures on the ESP32-S3, whose
-> USB is too slow for it. An ESP32-P4 port (high-speed USB) compiles but hasn't run on
-> the board yet.
+> **Work in progress:** runs on the Waveshare ESP32-P4 board with the Stream Deck XL.
+> Its DMX output hasn't been tested yet. The ESP32-S3 can't show the XL's key pictures:
+> its USB is too slow.
 > For the 15-key Stream Deck MK.2, use [ESP32-DMX-Deck](https://github.com/m-elias/ESP32-DMX-Deck).
 
 When the console is switched on, the box detects its DMX at once and steps
@@ -26,14 +26,17 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 | Part | Notes |
 |---|---|
-| [Adafruit ESP32-S3 Feather, 4 MB flash / 2 MB PSRAM (#5477)](https://www.adafruit.com/product/5477) | Runs everything except the XL's key pictures: its USB is too slow for them |
-| Waveshare ESP32-P4-WIFI6-POE-ETH | The board for the Stream Deck XL, in its USB-A socket. Needs an isolated 3.3 V RS-485 module with a DE/RE pin instead of the shield: RX GPIO20, TX GPIO21, DE + /RE GPIO22 with a 10K pull-down. Not tested yet |
-| [SparkFun ESP32 Thing Plus DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html) | Isolated half-duplex RS-485, XLR-3 in/out (wired in parallel). Feather-compatible pinout |
-| Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px), needs the ESP32-P4 board. Support in progress |
-| 5 V supply, **2 A or more** (3 A recommended) | Into the shield's 5 V screw terminal; powers the board and the deck. 1.2 A is not enough |
+| Waveshare ESP32-P4-WIFI6-POE-ETH | Runs everything; the deck plugs into its USB-A socket. Wired Ethernet, and Wi-Fi on a second chip (attach the antenna) |
+| Isolated 3.3 V RS-485 module with a DE/RE pin | For the P4: RX GPIO20, TX GPIO21, DE + /RE GPIO22 with a 10K pull-down. Not tested yet |
+| Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px). Needs the ESP32-P4 board |
+| Push button (optional) | From GPIO23 to GND: the P4's reset button (see [Sign-in](#sign-in)). The board's own BOOT button shares a pin with Ethernet, so the firmware can't use it |
 
-Any ESP32-S3 board with USB host capability will likely work, with pin
-changes in `dmx.cpp`.
+**ESP32-S3, for testing only:** the `feather-s3` build runs on the
+[Adafruit ESP32-S3 Feather (#5477)](https://www.adafruit.com/product/5477) with the
+[SparkFun DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html)
+(isolated half-duplex RS-485, XLR-3 in and out wired in parallel). The XL's keys, brightness and
+plain colours work, but it shows no pictures. It needs a 5 V supply of 2 A or more
+(3 A recommended) on the shield's 5 V screw terminal, which powers the board and the deck.
 
 **Without a Stream Deck:** the `esp32` build runs on any original ESP32 board
 with 4 MB or more flash, wired to the shield like the
@@ -41,14 +44,7 @@ with 4 MB or more flash, wired to the shield like the
 (DMX RX GPIO16, TX GPIO17, EN GPIO21; status LED GPIO13). Everything works except the deck:
 presets run from the web page.
 
-**Possible future upgrade, wired Ethernet** (not supported in the firmware yet):
-an [Adafruit Ethernet FeatherWing (W5500, #3201)](https://www.adafruit.com/product/3201)
-on top of the Feather, which then needs
-[Feather stacking headers (#2830)](https://www.adafruit.com/product/2830) (or any
-long-tail 0.1" female stacking headers, 16 + 12 pins) so it can sit on the shield
-and take the wing above it. The wing's RJ45 jack is too tall to go under the Feather.
-
-> ⚠️ Never connect a computer to the Feather's USB-C while the 5 V supply is
+> ⚠️ Feather S3: never connect a computer to the Feather's USB-C while the 5 V supply is
 > connected. Do the first flash with the supply disconnected; after that,
 > update over Wi-Fi. Once the firmware runs, the USB-C port belongs to the
 > deck and the USB serial log stops about 0.3 s after start-up.
@@ -67,9 +63,10 @@ dmx-deck-xl/  The firmware (one Arduino sketch; project names are in app_config.
               esp-webui-core (clone with --recurse-submodules)
 build/        Build output from scripts/build.sh (not in git)
 docs/         Mock-up images for this README
-tools/preview Screenshot the web pages with sample data (see its README)
+tools/preview    Screenshot the web pages with sample data (see its README)
+tools/deck-test  A small program to check a deck's key pictures on a P4 board
 scripts/      build.sh, pinned core version, library list
-.github/      CI: builds both boards, publishes releases on v* tags
+.github/      CI: builds every board, publishes releases on v* tags
 ```
 
 ## Building
@@ -79,16 +76,19 @@ ESP32 core version in `scripts/core-version.txt` and the libraries in
 `scripts/libraries.txt`.
 
 ```
-scripts/build.sh feather-s3 v0.10.8
+scripts/build.sh p4 v0.16.0
 ```
 
-Outputs in `build/`:
+Boards: `p4` (chip revision 3 and up), `p4-old` (earlier P4 chips), `feather-s3` and
+`esp32` (no deck).
+
+Outputs in `build/`, version first (`xl-0.16.0-ota.bin` for the P4, `xl-0.16.0-feather-s3-ota.bin` for the others):
 
 - `*-ota.bin`: app only, for updating over Wi-Fi on the Update page. Keeps all settings.
 - `*-usb.bin`: complete flash image (bootloader + partition table + app) to
   write at address `0x0` over USB. Resets all settings.
 
-The Feather S3 build uses the `min_spiffs` partitions (two 1.9 MB app
+The P4 build is laid out for 16 MB of flash, with two 6.25 MB app slots. The Feather S3 build uses the `min_spiffs` partitions (two 1.9 MB app
 slots, so updates over Wi-Fi work) and Hardware CDC USB mode (the USB OTG
 controller is left free to host the deck).
 
@@ -97,32 +97,38 @@ controller is left free to host the deck).
 > USB flashing the `-usb.bin` writes the whole flash, so it **resets all
 > settings**. For normal updates use the Update page.
 
-Use Chrome or Edge on a computer, with the 5 V supply disconnected:
+Use Chrome or Edge on a computer (Feather S3 and Thing Plus: with the 5 V supply disconnected):
 
 1. **Feather S3:** hold **BOOT**, tap **RESET**, release BOOT to put it in download mode.
    Most ESP32 boards with a USB-serial chip (e.g. the Thing Plus) switch by themselves, so skip this step there.
 2. Open [ESP Tool (esptool-js)](https://espressif.github.io/esptool-js/), click **Connect** and pick the board's port.
-   The log should say **ESP32-S3** (Feather) or **ESP32** (e.g. ESP32-D0WD on the Thing Plus).
+   The log should say **ESP32-P4** (Waveshare), **ESP32-S3** (Feather) or **ESP32** (e.g. ESP32-D0WD on the Thing Plus).
 3. Add the `*-usb.bin` file for that board at address `0x0` and click **Program**.
 4. When it finishes, press the board's **RESET** button (or unplug and replug USB) so it
    leaves download mode and starts the new firmware.
 
 ## Setup
 
-On first boot (or when the saved network can't be reached for 30 s) the
+On first boot (or when no saved network can be reached for 30 s) the
 device starts an open setup hotspot named `DMX-Deck-XL-XXXX`. Join it and open
 `http://192.168.4.1/`.
 
 - **Create the admin password**, then pick your network on the Network page.
   After that the device is at `http://dmx-deck-xl.local/` (the name can be changed).
+- **Wired Ethernet** (P4): plug it in and it's used first; Wi-Fi takes over when the cable is out.
+- **Wi-Fi scan finds nothing, or Wi-Fi is unreliable** (P4): attach the antenna, and see the
+  **Wi-Fi chip** card on the Update page. These boards ship with old firmware on that chip.
 - **Replacing a device?** The setup page can restore a backup file instead.
   If the backup includes the passwords and Wi-Fi, the new device comes up
-  ready to use.
+  ready to use. Backups from the 15-key DMX Deck work too: its device name gets `-xl`
+  added, and its fixed IP addresses are left out.
 
 When several access points share the network name, the device joins the
 strongest, and moves to a clearly stronger one if its signal gets weak. The
-Network page can also give it a backup network and a fixed IP address per network
-(a fixed address is what the house lights' ESPHome devices need).
+Network page can also give it a backup network (used when the main one is out of
+reach) and a fixed IP address for each network and for Ethernet. A fixed address is what the
+house lights' ESPHome devices need; its gateway can be blank if the device needs no internet.
+On the P4, Ethernet and Wi-Fi have different MAC addresses, so a DHCP reservation covers only one of them.
 
 ## Using it
 
@@ -152,15 +158,22 @@ Page 2 (Lights):
   both in preset order; by default presets 2–8 are scenes and 9–16 zones. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
   out. Combined presets take each channel's highest level, so a zone can bring
-  lights up but not dim or turn off what the scene has on. Presets the deck
+  lights up but not dim or turn off what the scene has on.
+  A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
+  zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Presets the deck
   can't show (more than 7 scenes or 8 zones) can still be edited from the list
   in **Edit a preset**.
 - **Each light** (page 2): the DMX channels in use, by their names from Settings
   (or "Ch 1"…). A tap turns the light on at full over what's playing, or off.
 - **House lights** (row 3, both pages): the on/off switches in page order, then
   all the dimmers together on the last key (named by what their names start with,
-  e.g. "Track"; it shows their level when on). A tap toggles; the dimmers' key
-  turns them all off if any is on, else all on.
+  e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key
+  turns them all off if any is on, else all on (at their last set level, at least 10 %, following
+  Lights −/+).
+- **Pin a house light:** hold its key 2 s (also on the Lights page). It gets a blue frame and a pin,
+  and playing a preset, Off included, then leaves that light as it is. Its own key, House off and,
+  for dimmers, Lights −/+ still work, and saving a preset stores it like any other light. Hold
+  again to unpin; a restart clears all pins.
 - **Status:** shows Status, Console or Held. Press it to see how to reach the web
   page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
   to let in someone waiting to sign in (it flashes **Auth sign-in**).
@@ -174,12 +187,15 @@ Page 2 (Lights):
   and the page key on the right are in the same place on both pages.
 
 **Key text:** names are drawn in 12 pt bold (regular when bold doesn't fit),
-up to 3 lines of about 7 characters, on the 96 px keys.
+up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up to
+24 characters.
 
 - **Presets:** a tap plays the preset with its fade when you let go (playing ones are green);
-  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed.
+  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed;
+  its key isn't green while a house light that isn't pinned is on.
   Hold any preset's key (not Off) 3 s to save what's playing into it (brightness, a combination
-  and the house lights it sets included); brightness goes back to 100 % with no visible change
+  and the house lights as they are included: the ones the preset sets, and for a scene
+  also any other that's on); brightness goes back to 100 % with no visible change
   (with Lights −/+ set to stay, the brightness stays and isn't saved into the preset).
   Within 30 s, with nothing changed on stage, holding it again undoes that save
   ("Hold to undo"); the Lights page has "Undo save" until the next save.
@@ -240,9 +256,9 @@ ESPHome name. They show on the Lights page under the faders: dimmers as faders
 that isn't connected shows as offline; nothing waits for it, so the deck and DMX
 work the same with Wi-Fi down.
 
-Each preset can leave each light alone (the default), turn it off, or turn it
+In the preset editor, each preset can leave each light alone (the default), turn it off, or turn it
 on (dimmers: at a level, with the preset's fade). Lights −/+ also dims the
-dimmers the active preset turned on.
+dimmers the active preset, or their deck key, turned on.
 
 In each light's ESPHome config (the dimmer's light must be named `Dimmer`,
 a switch's switch `Switch`):
@@ -286,7 +302,7 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 - Five wrong passwords pause sign-in for 30 s.
 - The pages use plain HTTP: keep the device on a staff/AV network, not guest Wi-Fi.
 
-**Forgotten admin password:** hold the board's **BOOT** button 10–30 s and let go
+**Forgotten admin password:** hold the board's **BOOT** button (P4: the optional button on GPIO23) 10–30 s and let go
 (30 s erases every setting). Or, if an admin turned on **Settings › Password reset
 from the deck**: hold **Lock + Status** (page 1) while switching the
 device on, for about 15 s. Either clears the admin password and signs everyone
@@ -300,7 +316,9 @@ out; Wi-Fi, presets and settings stay.
   it and confirms it after 30 s of normal running; if it crashes before
   then, it goes back to the previous version. **Switch back** is also there,
   with a record of restarts (and crash reports) and the device log.
-- **Backup & restore:** one JSON file with presets, channel names and
+- **Wi-Fi chip** (P4): shows the firmware version of the board's separate Wi-Fi chip and can update
+  it. Keep the power on until it has restarted.
+- **Backup & restore:** one JSON file with presets (zones and house lights included), channel names and
   settings; optionally Wi-Fi, device name and passwords (the passwords are
   stored scrambled, but the Wi-Fi password is plain text).
 
@@ -319,9 +337,8 @@ firmware doesn't know is ignored; a setting it has never saved uses its default.
 2. DMX send/listen, automatic console hand-off, presets and fades ✅
 3. Stream Deck over USB host on the ESP32-S3 ✅
 4. Lock key, soft start, channel maximums, undo ✅
-5. Stream Deck XL ← **now**: 32 keys, 96 px key images with 12 pt text, the
-   two-page layout above with zones, single lights and house lights (written; to
-   test on the real deck, including the key order)
+5. Stream Deck XL on the ESP32-P4 ← **now**: 32 keys, the two-page layout above, wired
+   Ethernet and Wi-Fi run on the board; DMX output still to test
 6. Venue testing and soak test, then v1.0
 
 ## Licence
