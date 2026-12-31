@@ -6,7 +6,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-old`, by chip
   revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
   DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Runs on
-  the board (chip v3.2): the XL draws all 32 keys in 0.17 s. DMX output and Wi-Fi not tested yet.
+  the board (chip v3.2): the XL draws all 32 keys in 0.17 s. Wi-Fi takes over when Ethernet
+  drops. DMX output not tested yet.
 - P4 boards: the Update page shows the separate Wi-Fi chip's firmware version and can update it
   (Wi-Fi is unreliable or dead with the version these boards ship with).
 - Fix: restoring a backup left out what Off does to the house lights.
