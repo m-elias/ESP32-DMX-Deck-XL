@@ -5,8 +5,9 @@
 # Usage: scripts/build.sh <board> [version]
 #   board: esp32 | feather-s3 | p4 | p4-old   (P4: p4 for chip v3.01 and newer, p4-old for chips before v3;
 #          esptool prints the revision when it connects)
-# Output: build/dmx-deck-xl-<board>-<version>-ota.bin  (app only: Update / Backup page; keeps settings)
-#         build/dmx-deck-xl-<board>-<version>-usb.bin  (complete flash image at 0x0: USB flashing; resets everything)
+# Output: build/xl-<version>[-<board>]-ota.bin  (app only: Update / Backup page; keeps settings)
+#         build/xl-<version>[-<board>]-usb.bin  (complete flash image at 0x0: USB flashing; resets everything)
+#           Short, version first, so phones show it: v0.16.0-4 on p4 = xl-0.16.0-4-ota.bin (p4 isn't named).
 #           The USB image is the "merged" file: bootloader + partition table + app in one.
 # Extra compiler defines can be passed in EXTRA_FLAGS, e.g.
 #   EXTRA_FLAGS="-DOTA_TEST_CRASH" scripts/build.sh esp32 v0.2.0-crashtest
@@ -32,7 +33,7 @@ FLASH=(); case "$BOARD" in p4*) FLASH=(--build-property "build.flash_size=16MB" 
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SKETCH_DIR="$ROOT/dmx-deck-xl"
-NAME=dmx-deck-xl
+FILE="xl-${VERSION#v}"; [ "$BOARD" = p4 ] || FILE="$FILE-$BOARD"
 TMP="$ROOT/build/tmp-$BOARD"
 mkdir -p "$ROOT/build" "$TMP"
 
@@ -58,15 +59,15 @@ arduino-cli compile \
   --output-dir "$TMP" \
   "$SKETCH_DIR"
 
-cp "$TMP/dmx-deck-xl.ino.bin"        "$ROOT/build/$NAME-$BOARD-$VERSION-ota.bin"
-cp "$TMP/dmx-deck-xl.ino.merged.bin" "$ROOT/build/$NAME-$BOARD-$VERSION-usb.bin"
+cp "$TMP/dmx-deck-xl.ino.bin"        "$ROOT/build/$FILE-ota.bin"
+cp "$TMP/dmx-deck-xl.ino.merged.bin" "$ROOT/build/$FILE-usb.bin"
 # P4: without the blank end of the 16 MB image, which took minutes to write. Settings are still reset;
 # "Erase all" in the flash tool clears uploaded files too.
-case "$BOARD" in p4*) python3 - "$ROOT/build/$NAME-$BOARD-$VERSION-usb.bin" <<'PY'
+case "$BOARD" in p4*) python3 - "$ROOT/build/$FILE-usb.bin" <<'PY'
 import sys
 d = open(sys.argv[1], "rb").read()
 n = (len(d.rstrip(b"\xff")) + 4095) // 4096 * 4096
 open(sys.argv[1], "wb").write(d[:n])
 PY
 ;; esac
-echo "Built: build/$NAME-$BOARD-$VERSION-ota.bin (+ -usb.bin)"
+echo "Built: build/$FILE-ota.bin (+ -usb.bin)"
