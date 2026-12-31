@@ -65,6 +65,7 @@ void    deckPin(int i);                  // key held: presets leave its light(s)
 void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
 bool    unpinnedOn();                    // a light that isn't pinned is on
 bool    anyOn();                         // any house light on
+void    nowOff();                        // everything is off and Off is playing: no preset sets these now
 void    allOff();                        // every house light off
 
 // Settings (admin)

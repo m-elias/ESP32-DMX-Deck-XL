@@ -21,6 +21,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Hold a house light's key for 2 s to pin it (blue frame and a pin): recalling a preset, Off included,
   then leaves it as it is, and saving a preset doesn't change what it has for it. Hold again to unpin; a restart clears the pins. A quick press still switches it.
 - Off's key is only green while no unpinned house light is on.
+- When Zones off, House off or turning lights off by their keys leaves everything off, Off is what's
+  playing: its key turns green and the scene's key goes out.
 - A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
   zone's lights out of it (or puts them back). Save a scene again to have it know its zones.
 - Fix: holding a preset key to save what's playing kept house lights from the preset's old settings.

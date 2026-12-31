@@ -538,6 +538,7 @@ void deckTap(int i) {
     s_scaled[s] = true; s_base[s] = 255; s_was[s] = 0;
     want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
+  if (anyOn) presets::checkOff();
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
 }
 
@@ -599,6 +600,12 @@ bool anyOn() {
   return false;
 }
 
+void nowOff() {
+  std::lock_guard<std::mutex> lk(mtx);
+  s_activeLook = 1;
+  for (int s = 0; s < LIGHTS; s++) if (!s_pin[s]) { s_ctrl[s] = s_scaled[s] = false; s_base[s] = s_was[s] = 0; }
+}
+
 void allOff() {
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_on) return;
@@ -607,6 +614,7 @@ void allOff() {
     want(s, false, 0, 0);
     if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = 0;
   }
+  presets::checkOff();
   logf("deck: all house lights off");
 }
 

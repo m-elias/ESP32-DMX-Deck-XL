@@ -70,6 +70,7 @@ void masterReset();               // back to 100 % (both Lights keys together)
 int  active();                    // last recalled or added preset (leads a combination), 0 = none
 // Combining: several presets at once, each channel at its highest level among them.
 void toggle(int n);               // add n to what's playing, or take it out (Off: plays alone)
+void checkOff();                  // a light was turned off by hand: if that leaves everything off, Off plays
 void zonesOff();                  // take every zone out of what's playing (only zones: Off)
 bool anyZonePlaying();
 bool lit(int n);                  // its key is lit: playing, or a zone the playing scene was saved with

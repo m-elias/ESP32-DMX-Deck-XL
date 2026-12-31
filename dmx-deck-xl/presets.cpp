@@ -39,6 +39,9 @@ static bool        s_restoring = false;     // power-up: what's stored stays as 
 static uint32_t    s_savedCombo = 0;          // 0 = one preset, else the presets combined
 static volatile uint32_t s_masterChangedAt = 0;
 static volatile bool s_manual = false;
+// Something was turned off by hand (zones, house lights, a single light): when that leaves
+// everything off, Off is what's playing. 0 = nothing to check.
+static volatile uint32_t s_offCheck = 0;
 // Undo (one level) and "has anything changed on stage since the save"
 static Preset   s_undoPrev;
 static uint32_t s_undoIn = 0;                 // ... and its zones
@@ -295,7 +298,28 @@ static void rememberPreset(int n, uint32_t combo) {
   if (s_master != s_savedMaster) { s_savedMaster = s_master; prefs.putInt("lastm", s_master); }
 }
 
+void checkOff() { s_offCheck = millis() | 1; }
+// Goes by the levels set, so Lights -/+ at 0 % (the master, or a zone's own) isn't off.
+static void offLoop() {
+  if (!s_offCheck) return;
+  if (dmx::mode() == dmx::Mode::Console || (s_combo == pbit(1) && !s_manual)) { s_offCheck = 0; return; }
+  bool fading, dark = true;
+  portENTER_CRITICAL(&fmux);
+  fading = f_fading;
+  for (int i = 0; i < s_count; i++) dark &= f_to[i] < 0.5f;
+  portEXIT_CRITICAL(&fmux);
+  if (fading) { s_offCheck = millis() | 1; return; }           // let it finish first
+  for (int n = 2; n <= COUNT; n++) if (s_trimD[n] == -100 && lit(n)) dark = false;
+  if (dark && !house::unpinnedOn()) {
+    recallMask(pbit(1), 1, false, 0, false);                   // the lights stay as they are, also ones Off turns on
+    rememberPreset(1, 0);
+    house::nowOff();
+    logf("everything is off: Off is playing");
+  } else if (millis() - s_offCheck > 5000) s_offCheck = 0;     // a light can take a moment to report
+}
+
 void loop() {
+  offLoop();
   const uint32_t t = s_masterChangedAt;
   if (t && millis() - t > 2000) {
     s_masterChangedAt = 0;
@@ -384,7 +408,7 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs, bool 
   mask |= pbit(lead);
   if (mask & pbit(1) && mask != pbit(1)) mask &= ~pbit(1);      // Off doesn't combine
   if (dmx::mode() == dmx::Mode::Console) { logf("recall %d ignored: the console is in control", lead); return; }
-  s_held = false;
+  s_held = false; s_offCheck = 0;
   const Preset &s = s_preset[lead - 1];
   const bool trimOnly = fadeDs >= 0;
   const uint16_t ds = trimOnly ? fadeDs : fadeOf(lead);
@@ -437,6 +461,7 @@ void toggle(int n) {
   if (zonesIn(base) & pbit(n)) {                              // a zone the playing scene was saved with
     s_out ^= pbit(n);
     recallMask(base, s_active, true, fadeOf(n));               // stage only: house lights stay
+    if (s_out & pbit(n)) checkOff();
     logf("zone %d \"%s\" %s", n, s_preset[n - 1].name, s_out & pbit(n) ? "taken out of the scene" : "back in the scene");
     return;
   }
@@ -447,6 +472,7 @@ void toggle(int n) {
     int lead = s_active;
     if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
     recallMask(m, lead, true, -1, !isZone(n));
+    checkOff();
   }
 }
 
@@ -484,6 +510,7 @@ void zonesOff() {
   int lead = s_active;
   if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
   recallMask(m, lead, true, -1, false);
+  checkOff();
 }
 void revert() {
   if (!s_combo || !s_manual || s_active < 1) return;
@@ -596,6 +623,7 @@ void channelToggle(int i) {
   if (i < 0 || i >= s_count) return;
   const bool on = s_grand && s_master == 0 && f_engaged ? f_to[i] > 0 : dmx::get(s_first + i) > 0;
   liveSet(i, on ? 0 : 255, true);
+  if (on) checkOff();
 }
 
 int undoPreset() { return s_undoN; }
