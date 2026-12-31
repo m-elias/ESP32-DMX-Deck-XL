@@ -3,6 +3,7 @@
 #include "house.h"
 #include "memwatch.h"
 #include "src/webui/webui.h"
+#include "src/webui/eth.h"
 #include "src/webui/net.h"            // jsonEscape
 #include "presets.h"
 #include <Preferences.h>
@@ -252,7 +253,7 @@ static void kasaTask(void *) {
   uint32_t lastDiscover = 0, lastCheck = 0; bool discovered = false;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(50));
-    if (!s_on || !s_kasaSet || !WiFi.isConnected()) continue;
+    if (!s_on || !s_kasaSet || !(eth::hasIp() || WiFi.isConnected())) continue;
     // Find switches entered by MAC: at start, every 5 min, and every 30 s while one is
     // missing or not answering.
     {

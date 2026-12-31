@@ -7,6 +7,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
   DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Runs on
   the board (chip v3.2): the XL draws all 32 keys in 0.17 s. DMX output and Wi-Fi not tested yet.
+- Kasa switches work over wired Ethernet too (they were only checked while Wi-Fi was connected).
 - Shorter build file names, version first: `xl-0.16.0-4-ota.bin` (P4), `xl-0.16.0-4-feather-s3-ota.bin`.
 - Power-up brings back the Lights −/+ brightness (it always came back at 100 %). With the grand
   master on, it's also remembered across presets and on Off.

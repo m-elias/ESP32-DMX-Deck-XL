@@ -1,6 +1,7 @@
 // ESP32-DMX-Deck-XL — TP-Link Kasa "SMART" switches over KLAP v2 (see kasa.h)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "kasa.h"
+#include "src/webui/eth.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <esp_random.h>
@@ -162,6 +163,7 @@ int discover(Found *out, int max, uint32_t waitMs) {
   if (!udp.begin(0)) return 0;
   const std::string q = klap::discoveryQuery(esp_random());
   IPAddress bc = WiFi.broadcastIP();
+  if (eth::hasIp()) bc = IPAddress((uint32_t)eth::ip() | ~(uint32_t)eth::subnet());   // wired: that network's
   for (int i = 0; i < 2; i++) {                      // UDP can drop one; send twice
     udp.beginPacket(bc, 20002);
     udp.write((const uint8_t *)q.data(), q.size());
