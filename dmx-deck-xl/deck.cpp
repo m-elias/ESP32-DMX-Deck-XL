@@ -168,7 +168,9 @@ Face faceFor(int k, bool web) {
     const bool zone = presets::isZone(n);
     strlcpy(f.text, presets::get(n).name, sizeof(f.text));
     if (!web && s_trimKey == k) {                 // held, Lights -/+ trimming it: its level
-      snprintf(f.text, sizeof(f.text), "%s\n(%d%%)", presets::get(n).name, presets::trimOf(n));
+      String nm = presets::get(n).name;           // two lines at most, to leave one for the level
+      if (nm.length() > 14) { const int sp = nm.lastIndexOf(' ', 14); nm = nm.substring(0, sp > 0 ? sp : 14); }
+      snprintf(f.text, sizeof(f.text), "%s\n(%d%%)", nm.c_str(), presets::trimOf(n));
       f.bg = 0x8A4500; f.fg = 0xFFFFFF;
       return f;
     }

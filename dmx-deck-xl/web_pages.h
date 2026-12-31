@@ -633,7 +633,7 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
           <div class="key" id="keyPrev"></div>
           <div class="form-group" style="flex:1">
             <label for="name">Name (shown on the deck key)</label>
-            <input type="text" id="name" maxlength="14" autocomplete="off">
+            <input type="text" id="name" maxlength="24" autocomplete="off">
           </div>
         </div>
         <div class="form-group">

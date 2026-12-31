@@ -35,7 +35,7 @@ void setKeyCorner(int px);        // redraws every key
 
 // What each key shows: text ('\n' = line break) and colours.
 struct Face {
-  char text[28]; uint32_t bg, fg;
+  char text[40]; uint32_t bg, fg;
   uint8_t fill = 0; uint32_t fillBg = 0;      // deck only: lower part filled (a hold's progress)
   bool operator==(const Face &o) const {
     return bg == o.bg && fg == o.fg && fill == o.fill && fillBg == o.fillBg && !strcmp(text, o.text);

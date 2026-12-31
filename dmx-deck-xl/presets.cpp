@@ -151,9 +151,39 @@ static void defaults(int n, Preset &s) {
   s.operatorEdit = n >= 3;          // 1 (Off) and 2 admin-only by default
 }
 
-// A preset as stored before the number of channels became a setting (16 levels).
+// A preset as stored ("s1"..). Names were up to 14 characters before v0.16; this keeps that
+// layout, so going back to an older firmware keeps the presets. A longer name is also
+// stored in full by itself ("l1"..), used while it starts with the short one.
+constexpr int SHORT_NAME = 14;
+struct Stored {
+  char     name[SHORT_NAME + 1];
+  uint16_t level[CHANNELS];
+  uint16_t fadeDs;
+  uint8_t  operatorEdit;
+};
+static_assert(sizeof(Stored) == 116, "the layout presets are stored in");
+static void store(int n) {
+  const Preset &s = s_preset[n - 1];
+  Stored o; memset(&o, 0, sizeof(o));
+  strlcpy(o.name, s.name, sizeof(o.name));
+  memcpy(o.level, s.level, sizeof(o.level));
+  o.fadeDs = s.fadeDs; o.operatorEdit = s.operatorEdit;
+  char key[4]; snprintf(key, sizeof(key), "l%d", n);
+  if (strlen(s.name) > SHORT_NAME) prefs.putString(key, s.name);
+  else if (prefs.isKey(key)) prefs.remove(key);
+  key[0] = 's';
+  prefs.putBytes(key, &o, sizeof(o));
+}
+static void loadLongName(int n, Preset &s) {
+  char key[4]; snprintf(key, sizeof(key), "l%d", n);
+  if (!prefs.isKey(key)) return;
+  const String full = prefs.getString(key);
+  if (!strncmp(full.c_str(), s.name, SHORT_NAME)) strlcpy(s.name, full.c_str(), sizeof(s.name));
+}
+
+// ... and before the number of channels became a setting (16 levels).
 struct PresetV1 {
-  char     name[PRESET_NAME_MAX + 1];
+  char     name[SHORT_NAME + 1];
   uint16_t level[16];
   uint16_t fadeDs;
   uint8_t  operatorEdit;
@@ -165,13 +195,21 @@ void begin() {
     Preset &s = s_preset[n - 1];
     char key[4]; snprintf(key, sizeof(key), "s%d", n);
     const size_t len = prefs.getBytesLength(key);
-    if (len == sizeof(s) && prefs.getBytes(key, &s, sizeof(s)) == sizeof(s)) {}
+    Stored d;
+    if (len == sizeof(d) && prefs.getBytes(key, &d, sizeof(d)) == sizeof(d)) {
+      memset(&s, 0, sizeof(s));
+      d.name[SHORT_NAME] = 0;
+      strlcpy(s.name, d.name, sizeof(s.name)); memcpy(s.level, d.level, sizeof(s.level));
+      s.fadeDs = d.fadeDs; s.operatorEdit = d.operatorEdit;
+      loadLongName(n, s);
+    }
     else if (len == sizeof(PresetV1)) {             // saved by v0.12 or earlier: 16 levels
       PresetV1 o; prefs.getBytes(key, &o, sizeof(o));
       memset(&s, 0, sizeof(s));
-      memcpy(s.name, o.name, sizeof(s.name)); memcpy(s.level, o.level, sizeof(o.level));
+      o.name[SHORT_NAME] = 0;
+      strlcpy(s.name, o.name, sizeof(s.name)); memcpy(s.level, o.level, sizeof(o.level));
       s.fadeDs = o.fadeDs; s.operatorEdit = o.operatorEdit;
-      prefs.putBytes(key, &s, sizeof(s));
+      store(n);
     } else defaults(n, s);
     for (uint16_t &l : s.level) l = min(l, LEVEL_MAX);
     s.name[PRESET_NAME_MAX] = 0;
@@ -279,8 +317,7 @@ String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
     s_zones = zone ? s_zones | pbit(n) : s_zones & ~pbit(n);
     prefs.putUInt("zones", s_zones);
   }
-  char key[4]; snprintf(key, sizeof(key), "s%d", n);
-  prefs.putBytes(key, &s, sizeof(s));
+  store(n);
   s_version++;
   logf("preset %d \"%s\" saved", n, s.name);
   return String();
@@ -406,8 +443,7 @@ void saveFromStage(int n, const char *where) {
     keepForUndo(n);
     Preset &s = s_preset[n - 1];
     memcpy(s.level, lv, sizeof(lv));
-    char key[4]; snprintf(key, sizeof(key), "s%d", n);
-    prefs.putBytes(key, &s, sizeof(s));
+    store(n);
   }
   portENTER_CRITICAL(&fmux);
   if (!s_grand) {                                            // the master is now in the preset: back to 100 %
@@ -472,8 +508,7 @@ String undo(auth::Role role, const char *where) {
     std::lock_guard<std::mutex> lk(mtx);
     s_preset[n - 1] = s_undoPrev;
     house::undo(n);
-    char key[4]; snprintf(key, sizeof(key), "s%d", n);
-    prefs.putBytes(key, &s_preset[n - 1], sizeof(Preset));
+    store(n);
     s_undoN = 0;
   }
   logf("preset %d \"%s\": save undone %s", n, s_preset[n - 1].name, where);
@@ -496,8 +531,7 @@ int scaleToFull() {
       if (!top || top == 255) continue;
       const float f = 255.0f / top;
       for (int i = 0; i < s_count; i++) p.level[i] = (uint16_t)min((long)LEVEL_MAX, lroundf(p.level[i] * f));
-      char key[4]; snprintf(key, sizeof(key), "s%d", n);
-      prefs.putBytes(key, &p, sizeof(Preset));
+      store(n);
       house::scaleLook(n, f);
       changed++;
     }
