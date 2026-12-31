@@ -154,9 +154,9 @@ uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown
 
 constexpr uint32_t FN_BG = 0x1F2A38, NAV_BG = 0x2F4A6B, DIM = 0x4A4F57;
 constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // single lights: off
-// Zones and house lights that are off: a colour each, to tell them from scenes (black) at a
-// glance; clear of the grand master's orange, the command keys' slate and Manual's purple.
-constexpr uint32_t ZONE_BG = 0x1C2C9A, ZONE_FG = 0xD5DBFF, HOFF_BG = 0x46390F, HOFF_FG = 0xEFE2B4;
+// Zones (grey) and house lights (teal) that are off, to tell them from scenes (black) at a
+// glance. The deck shows dark colours darker than a monitor does.
+constexpr uint32_t ZONE_BG = 0x464646, ZONE_FG = 0xE0E0E0, HOFF_BG = 0x0E4E4A, HOFF_FG = 0xBFE6E2;
 constexpr uint32_t LIT_BG = 0xF0B429, HOUSE_BG = 0xFFF1CC;          // ... on
 
 static void fmtDs(char *out, size_t n, uint16_t ds) {

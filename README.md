@@ -167,8 +167,8 @@ Page 2 (Lights):
 </p>
 
 - **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
-  the preset editor (admin). Zones have their own key colour (blue, amber
-  when playing); house lights are olive brown, cream when on. A preset's number decides
+  the preset editor (admin). Zones have their own key colour (grey, amber
+  when playing); house lights are teal, cream when on. A preset's number decides
   its key: 1 (Off) to 8 on row 1, 9 to 16 on row 2. By default 2–8 are scenes and 9–16 zones,
   but either kind works on either row. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
