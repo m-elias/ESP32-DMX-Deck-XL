@@ -13,6 +13,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: saving a zone on the Lights page turned it into a scene, so it left the deck's zone row.
   Its Zone switch in the preset editor puts it back.
 - Fix: backups didn't include which presets are zones.
+- Network page: the password fields show a faded "Unchanged" when a password is saved, like Settings.
 - Deck −/+: every 10 % step now changes the XL's backlight (50 to 80 % looked the same). Settings
   below 100 % are a little dimmer than before at the same number; the maximum is in Settings.
 - Kasa switches work over wired Ethernet too (they were only checked while Wi-Fi was connected).
