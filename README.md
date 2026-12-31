@@ -169,8 +169,8 @@ Page 2 (Lights):
 - **House lights** (row 3, both pages): the on/off switches in page order, then
   all the dimmers together on the last key (named by what their names start with,
   e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key
-  turns them all off if any is on, else all on (at their last set level, at least 10 %, following
-  Lights −/+).
+  turns them all off if any is on, else all on (at the Lights −/+ brightness, at least
+  10 %, and following it).
 - **Pin a house light:** hold its key 2 s (also on the Lights page). It gets a blue frame and a pin,
   and playing a preset, Off included, then leaves that light as it is. Its own key, House off and,
   for dimmers, Lights −/+ still work, and saving a preset stores it like any other light. Hold

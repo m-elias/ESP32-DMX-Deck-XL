@@ -17,7 +17,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: plugging Ethernet back in left the device on Wi-Fi when Wi-Fi's fixed address is the one
   the router gives Ethernet.
 - Fix: a dimmer turned on from its deck key could stay at 0 %, and Lights −/+ didn't change it. It
-  now comes on at its last set level (at least 10 %) and follows Lights −/+.
+  now comes on at the Lights −/+ brightness (at least 10 %) and follows it.
 - Hold a house light's key for 2 s to pin it (blue frame and a pin): recalling a preset, Off included,
   then leaves it as it is. Hold again to unpin; a restart clears the pins. A quick press still switches it.
 - Off's key is only green while no unpinned house light is on.
