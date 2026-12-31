@@ -261,8 +261,8 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
 changing it only shows or hides channels, presets keep their levels), fades, power-up (last preset or Off), console hand-off,
 channel names, house lights, accent colour, Stream Deck brightness limit and key colours, factory reset.
 
-**Key colours** (Settings > Stream Deck): the background of scenes, zones, house lights and command
-keys that aren't lit. The deck shows a colour while you choose it, and the text turns black or white,
+**Key colours** (Settings > Stream Deck): an inactive and an active colour for scenes, zones and house
+lights, and one colour for the command keys, with a reset per row and for all. The deck shows a colour while you choose it, and the text turns black or white,
 whichever reads better.
 
 **Lights page:** the deck's keys, live faders and the preset editor.

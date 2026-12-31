@@ -391,8 +391,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <div class="form-group">
       <label>Key colours</label>
       <div id="colRows"></div>
-      <p class="hint">The background of keys that aren't lit. The deck shows a colour while you choose it, and the text turns black or white to suit. Dark colours look darker there than on a screen.</p>
-      <button class="touch-button secondary" id="colDef" onclick="colDefaults()">Back to the default colours</button>
+      <p class="hint">Active: the scene or zone is playing, or the house light is on. Command keys have no active colour. The deck shows a colour while you choose it, and the text turns black or white to suit. Dark colours look darker there than on a screen.</p>
+      <button class="touch-button secondary" id="colDef" onclick="resetCols()">Reset all colours</button>
     </div>
     <p class="ed-note" id="deckNote"></p>
   </div>
@@ -569,13 +569,20 @@ async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')
 let colDefs=[], colBusy=false, colNext=null;
 function showCols(d){
   if(!d.cols) return; colDefs=d.defs;
-  if(!$('colRows').children.length) $('colRows').innerHTML=['Scenes','Zones','House lights','Command keys'].map((t,i)=>
-    `<div class="status-item"><label for="col${i}" style="margin:0">${t}</label><input type="color" id="col${i}" style="width:72px;height:44px;border:0;background:none;padding:0" oninput="sendCol(${i},1)" onchange="sendCol(${i},0)"></div>`).join('');
+  if(!$('colRows').children.length){
+    const T=['Scenes','Zones','House lights','Command keys'], row='display:grid;grid-template-columns:minmax(0,1fr) 64px 64px 44px;gap:8px;align-items:center;',
+      pick=(i,l)=>`<input type="color" id="col${i}" aria-label="${l}" style="width:64px;height:44px;border:0;background:none;padding:0" oninput="sendCol(${i},1)" onchange="sendCol(${i},0)">`;
+    $('colRows').innerHTML=`<div class="hint" style="${row}margin:0"><span></span><span style="text-align:center">Inactive</span><span style="text-align:center">Active</span><span></span></div>`+
+      T.map((t,i)=>`<div class="status-item" style="${row}"><span>${t}</span>${pick(i,t+', inactive')}${i<3?pick(i+4,t+', active'):'<span></span>'}
+        <button class="touch-button secondary" id="colR${i}" title="Reset ${t.toLowerCase()}" aria-label="Reset ${t.toLowerCase()}" style="width:44px;min-width:0;height:44px;min-height:0;padding:0;margin:0;font-size:20px" onclick="resetCols(${i})">&#8634;</button></div>`).join('');
+  }
   d.cols.forEach((c,i)=>{ $('col'+i).value=c; });
-  $('colDef').disabled=d.cols.every((c,i)=>c==colDefs[i]);
+  const def=i=>i>=d.cols.length||d.cols[i]==colDefs[i];
+  for(let i=0;i<4;i++) $('colR'+i).disabled=def(i)&&def(i+4);
+  $('colDef').disabled=d.cols.every((c,i)=>def(i));
 }
 function sendCol(i,live){ postCols({['c'+i]:$('col'+i).value},live); }
-function colDefaults(){ const d={}; colDefs.forEach((c,i)=>d['c'+i]=c); postCols(d,0); }
+function resetCols(row){ const d={}; colDefs.forEach((c,i)=>{ if(row==null||i%4==row) d['c'+i]=c; }); postCols(d,0); }   // one row, or all
 async function postCols(d,live){
   if(colBusy){ colNext={d:{...(colNext?colNext.d:{}),...d},live:live&&(!colNext||colNext.live)}; return; }   // one to save stays one to save
   colBusy=true;

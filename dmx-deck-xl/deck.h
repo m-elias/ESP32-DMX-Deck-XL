@@ -34,7 +34,7 @@ int  keyCorner();                 // Settings: rounded corners on coloured keys 
 void setKeyCorner(int px);        // redraws every key
 
 // Background colours of keys that aren't lit (Settings), 0xRRGGBB.
-enum KeyColour { COL_SCENE, COL_ZONE, COL_HOUSE, COL_CMD, COLOURS };
+enum KeyColour { COL_SCENE, COL_ZONE, COL_HOUSE, COL_CMD, COL_SCENE_ON, COL_ZONE_ON, COL_HOUSE_ON, COLOURS };
 void   setKeyColour(int which, uint32_t rgb, bool save);   // save false: shown only, while choosing
 String keyColoursJson(bool defaults);                      // ["#rrggbb", ...] in that order
 

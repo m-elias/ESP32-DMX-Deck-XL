@@ -59,15 +59,17 @@ static std::atomic<int>  s_undoneKey{-1};
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
 
-// Settings: the background of keys that aren't lit. By default scenes are black, zones grey and
+// Settings: the background of keys, inactive and active (command keys only have one). By default scenes are black, zones grey and
 // house lights teal, to tell them apart at a glance (the deck shows dark colours darker than a
 // monitor does), and the command keys slate.
-static constexpr uint32_t COL_DEF[COLOURS] = { 0x000000, 0x464646, 0x0E4E4A, 0x1F2A38 };
+static constexpr uint32_t COL_DEF[COLOURS] = { 0x000000, 0x464646, 0x0E4E4A, 0x1F2A38,
+                                                 0x2ECC71, 0xF0B429, 0xFFF1CC };   // active: green, amber, warm white
 static std::atomic<uint32_t> s_col[COLOURS];
 static void loadColours() {
-  uint32_t c[COLOURS];
-  const bool ok = prefs.getBytesLength("cols") == sizeof(c) && prefs.getBytes("cols", c, sizeof(c)) == sizeof(c);
-  for (int i = 0; i < COLOURS; i++) s_col[i] = ok ? c[i] & 0xFFFFFF : COL_DEF[i];
+  uint32_t c[COLOURS]; memcpy(c, COL_DEF, sizeof(c));
+  const size_t len = prefs.getBytesLength("cols");        // v0.16.0-11 and -12 stored the first four only
+  if (len && len <= sizeof(c)) prefs.getBytes("cols", c, len);
+  for (int i = 0; i < COLOURS; i++) s_col[i] = c[i] & 0xFFFFFF;
 }
 void setKeyColour(int which, uint32_t rgb, bool save) {
   if (which < 0 || which >= COLOURS) return;
@@ -193,7 +195,7 @@ uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown
 
 constexpr uint32_t NAV_BG = 0x2F4A6B;                               // the page key, with the default command colour
 constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // single lights: off
-constexpr uint32_t LIT_BG = 0xF0B429, HOUSE_BG = 0xFFF1CC;          // ... on
+constexpr uint32_t LIT_BG = 0xF0B429;                               // ... on
 
 static void fmtDs(char *out, size_t n, uint16_t ds) {
   if (ds % 10) snprintf(out, n, "%u.%u s", ds / 10, ds % 10); else snprintf(out, n, "%u s", ds / 10);
@@ -246,7 +248,7 @@ Face faceFor(int k, bool web) {
     // Off, with a house light on that isn't pinned: something is on, so it isn't green.
     else if (n == 1 && presets::playing(1) && !presets::manual() && house::unpinnedOn()) {}
     else if (presets::playing(n) && presets::manual()) { f.bg = 0x5B3F8C; f.fg = 0xFFFFFF; }
-    else if (presets::lit(n)) { f.bg = zone ? LIT_BG : 0x2ECC71; f.fg = 0x000000; }   // playing (combined too)
+    else if (presets::lit(n)) { f.bg = s_col[zone ? COL_ZONE_ON : COL_SCENE_ON]; f.fg = textOn(f.bg); }   // playing (combined too)
     return f;
   }
   if (r == R_CHANNEL) {
@@ -269,7 +271,7 @@ Face faceFor(int k, bool web) {
     if (l.mode == house::On && l.level) snprintf(st, sizeof(st), "%d%%", max(1, (l.level * 100 + 127) / 255));
     else strlcpy(st, l.mode == house::On ? "On" : l.mode == house::Off ? "Off" : "Leave", sizeof(st));
     snprintf(f.text, sizeof(f.text), "%s\n%s", nm.c_str(), st);
-    if (l.mode == house::On) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
+    if (l.mode == house::On) { f.bg = s_col[COL_HOUSE_ON]; f.fg = textOn(f.bg); }
     else if (l.mode == house::Off) { f.bg = 0x3A3A3A; f.fg = 0xFFFFFF; }
     else { f.bg = 0x000000; f.fg = 0x8FA3B8; }                     // Leave: no tile
     return f;
@@ -290,7 +292,7 @@ Face faceFor(int k, bool web) {
     if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
-    else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
+    else if (h.on) { f.bg = s_col[COL_HOUSE_ON]; f.fg = textOn(f.bg); }
     else { f.bg = s_col[COL_HOUSE]; f.fg = textOn(f.bg); }
     if (lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     return f;

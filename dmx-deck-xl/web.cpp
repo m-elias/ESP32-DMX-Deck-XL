@@ -221,7 +221,7 @@ static void addSettingsRoutes() {
   server.on("/api/settings/deck", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (r->hasParam("maxBright", true)) deck::setMaxBrightness(intArg(r, "maxBright", 50));
     if (r->hasParam("corner", true)) deck::setKeyCorner(intArg(r, "corner", 10));
-    for (int i = 0; i < deck::COLOURS; i++) {       // c0-c3 = "#rrggbb"; live: shown, not saved
+    for (int i = 0; i < deck::COLOURS; i++) {       // c0-c6 = "#rrggbb" (KeyColour); live: shown, not saved
       const String c = formArg(r, ("c" + String(i)).c_str());
       if (c.length() == 7 && c[0] == '#') deck::setKeyColour(i, strtoul(c.c_str() + 1, nullptr, 16), formArg(r, "live") != "1");
     }
