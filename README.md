@@ -186,6 +186,9 @@ Page 2 (Lights):
   for it. Several on one key work together, named by what their names start with, e.g. "Track"; dimmers
   show their level when on. A quick press switches them when you let go: all off if any is on, else all on
   (dimmers at the Lights −/+ brightness, at least 10 %, and following it).
+- **Demo house lights:** switch on **Demo** for a light in Settings > House lights and it acts as connected
+  (deck, web page, presets), but nothing is sent to the real one. Its address can be left empty meanwhile.
+  Switch it off and it's the real light again, with its name, key and preset settings.
 - **Zones leave house lights alone:** only scenes and Off control them.
 - **Which house lights a scene controls:** hold the scene's key and the house light keys show what
   it does with each: On, Off, a level, or Leave (playing it doesn't touch that light). Tap one

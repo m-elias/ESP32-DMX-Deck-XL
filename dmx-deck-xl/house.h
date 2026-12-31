@@ -42,7 +42,7 @@ void loop();                            // nothing: the broker runs in its own t
 bool any();                             // at least one light set up
 bool enabled();                         // Settings > House lights > Turned on
 // For the Lights page: the lights in page order, and their live state.
-String devicesJson();                   // [{"s":slot,"name":..,"node":..,"type":"dimmer"|"switch","min":0-255,"key":0-24}, ...]
+String devicesJson();                   // [{"s":slot,"name":..,"node":..,"type":"dimmer"|"switch","min":0-255,"key":0-24[,"demo":true]}, ...]
 String stateJson();                     // [[slot,online,on,level], ...] in page order
 // Live control from the page: dimmers 0-255 (0 = off), switches 0/1.
 void set(int slot, int value);
@@ -77,8 +77,8 @@ void    allOff();                        // every house light off
 
 // Settings (admin)
 String configJson(bool withPassword);   // broker on/off, login (password only for backups), devices
-// devs: one line per light in page order, "slot|type|node|min,key|name" (slot -1 = new; min 0-255, dimmers;
-// deck key 1-24, 0 none, -1 as in an older backup; without ",key" a light keeps its own).
+// devs: one line per light in page order, "slot|type|node|min,key,demo|name" (slot -1 = new; min 0-255, dimmers;
+// deck key 1-24, 0 none, -1 as in an older backup; without one a light keeps its own; demo 1: nothing is sent to it, and node can be empty).
 // pass: "" keeps the current one.
 String saveConfig(bool on, const String &user, const String &pass, const String &devs, int stepMs = 0,
                   const String &kasaUser = "", const String &kasaPass = "", const String &kasaHash = "");

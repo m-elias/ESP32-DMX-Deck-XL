@@ -48,6 +48,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Lights page, Edit a key: any key of rows 1-3 but Off can be a scene, a zone or house lights. Scenes and zones
   can move between keys, stay saved without one, and can be deleted. Lights on the same key switch together.
   30 presets (was 17). The layout is in backups; without one, today's layout is used.
+- Settings > House lights: a Demo switch per light. It then acts as a connected light and nothing is sent to
+  the real one; its address can be left empty until Demo is off.
 - Lights page: scene and zone keys keep their own colours while editing.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and

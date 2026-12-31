@@ -330,7 +330,8 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <b>ESPHome</b> devices: their ESPHome <code>name:</code>; a dimmer needs a light called "Dimmer", a switch a switch called "Switch".
       <b>Kasa HS200</b>: its MAC address (on its label; the device finds its IP, even if it changes) or a fixed IP address.
       Dimmers' <b>Lowest</b>: the level where the lamps glow steadily; the fader's 1 % starts there.
-      A light's key on the deck: <a href="/">Lights</a> page &gt; Edit a key. A new light goes on the first empty house light key.</p>
+      A light's key on the deck: <a href="/">Lights</a> page &gt; Edit a key. A new light goes on the first empty house light key.
+      <b>Demo</b>: the light acts as connected everywhere, but nothing is sent to the real one. Its address can wait until you switch Demo off.</p>
     <div id="hList"></div>
     <div class="btn-row" style="margin-top:10px">
       <button class="touch-button secondary" onclick="hAdd()">Add a light</button>
@@ -469,12 +470,13 @@ async function scaleFull(){
 // ---- house lights ----
 let hDevs=[], hState={};
 function hRow(d,i){
-  const st=hState[d.s], dot=d.s<0?'<span class="hdot"></span>':`<span class="hdot${st&&st[1]?' on':''}" data-s="${d.s}" title="${st&&st[1]?'Connected':'Not connected'}${d.at?' (at '+d.at+')':''}">●</span>`;
+  const st=hState[d.s], dot=d.s<0?'<span class="hdot"></span>':`<span class="hdot${st&&st[1]?' on':''}" data-s="${d.s}" title="${d.demo?'Demo':st&&st[1]?'Connected':'Not connected'}${d.at?' (at '+d.at+')':''}">●</span>`;
   const e=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
   return `<div class="hset">${dot}`+
-    `<select onchange="hDevs[${i}].type=this.value;hDraw()"><option value="dimmer"${d.type=='dimmer'?' selected':''}>ESPHome dimmer</option><option value="switch"${d.type=='switch'?' selected':''}>ESPHome switch</option><option value="kasa"${d.type=='kasa'?' selected':''}>Kasa HS200</option></select>`+
+    `<div class="htype"><select onchange="hDevs[${i}].type=this.value;hDraw()"><option value="dimmer"${d.type=='dimmer'?' selected':''}>ESPHome dimmer</option><option value="switch"${d.type=='switch'?' selected':''}>ESPHome switch</option><option value="kasa"${d.type=='kasa'?' selected':''}>Kasa HS200</option></select>`+
+    `<label class="hdemo" title="Acts as a connected light; nothing is sent to the real one"><input type="checkbox"${d.demo?' checked':''} onchange="hDevs[${i}].demo=this.checked;hDraw()"> Demo</label></div>`+
     `<input type="text" class="hn" maxlength="16" placeholder="Name" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.name)}" oninput="hDevs[${i}].name=this.value;hDirty()">`+
-    `<input type="text" class="hnode" maxlength="31" placeholder="${d.type=='kasa'?'IP or MAC address':'ESPHome name'}" autocapitalize="none" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.node)}" oninput="hDevs[${i}].node=this.value.trim();hDirty()">`+
+    `<input type="text" class="hnode" maxlength="31" placeholder="${d.type=='kasa'?'IP or MAC address':'ESPHome name'}${d.demo?' (later)':''}" autocapitalize="none" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.node)}" oninput="hDevs[${i}].node=this.value.trim();hDirty()">`+
     (d.type=='dimmer'?`<label class="hmin" title="The dimmer level the fader's 1 % gives: the lowest steady glow">Lowest <input type="number" min="0" max="50" step="1" inputmode="numeric" value="${Math.round((d.min||0)/2.55)}" oninput="hDevs[${i}].min=Math.round(Math.min(50,Math.max(0,+this.value||0))*2.55);hDirty()"> %</label>`:'<span class="hmin"></span>')+
     `<span class="hbtns"><button title="Up" onclick="hMove(${i},-1)" ${i?'':'disabled'}>↑</button><button title="Down" onclick="hMove(${i},1)" ${i<hDevs.length-1?'':'disabled'}>↓</button>`+
     `<button title="Remove" onclick="hDel(${i})">✕</button></span></div>`;
@@ -482,7 +484,7 @@ function hRow(d,i){
 function hDraw(){ $('hList').innerHTML=hDevs.length?hDevs.map(hRow).join(''):'<p class="hint">None yet.</p>'; hDirty(); }
 // What was last saved; each section's Save sends its own changes and the saved values of the others.
 let hSaved=null;
-const hDevsStr=l=>l.map(d=>[d.s,d.type,d.node,d.type=='dimmer'?d.min||0:0,d.name].join('|')).join('\n');
+const hDevsStr=l=>l.map(d=>[d.s,d.type,d.node,(d.type=='dimmer'?d.min||0:0)+',,'+(d.demo?1:0),d.name].join('|')).join('\n');
 function hDirty(){
   if(!hSaved) return;
   $('hSaveL').disabled=hDevsStr(hDevs)===hDevsStr(hSaved.devices);
@@ -493,7 +495,7 @@ function hShow(c){
   $('hOn').checked=c.on; $('hUser').value=c.user; $('hPass').value=''; $('hStep').value=c.step||200;
   $('kUser').value=c.kuser||''; $('kPass').value=''; $('kPass').placeholder=c.kasaSet?'Unchanged':''; $('kState').textContent='';
   $('hPass').placeholder=c.passSet?'Unchanged':'At least 8 characters';
-  hDevs=c.devices.map(d=>({s:d.s,name:d.name,node:d.node,type:d.type,min:d.min||0,at:d.at||''}));
+  hDevs=c.devices.map(d=>({s:d.s,name:d.name,node:d.node,type:d.type,min:d.min||0,demo:!!d.demo,at:d.at||''}));
   hSaved={on:c.on,user:c.user,step:c.step||200,kuser:c.kuser||'',devices:hDevs.map(d=>({...d}))};
   hState={}; (c.hs||[]).forEach(x=>hState[x[0]]=x); hDraw();
 }
@@ -1185,7 +1187,7 @@ function renderHouse(){
   });
   hTileHtml=morph($('hTiles'),devs.filter(d=>d.type!='dimmer').map(d=>{
     const st=hLive(d.s), ol=!!(st&&st[1]), on=ol&&!!st[2];
-    return `<button class="tile${!ol?' off-line':on?' on':''}"${!ol||lo?' disabled':''} onclick="hTap(${d.s},${on?0:1})">${esc(d.name)}<small>${!ol?'Offline':on?'On':'Off'}</small></button>`;
+    return `<button class="tile${!ol?' off-line':on?' on':''}"${!ol||lo?' disabled':''} onclick="hTap(${d.s},${on?0:1})">${esc(d.name)}<small>${!ol?'Offline':on?'On':'Off'}${d.demo?' (demo)':''}</small></button>`;
   }),hTileHtml);
   if(edit&&ed.n) renderHouseEd();
 }

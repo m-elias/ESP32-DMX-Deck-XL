@@ -37,6 +37,12 @@ struct Live {
   String   client;                      // MQTT client id it connected with
 };
 static Live s_live[LIGHTS];
+// Demo (Settings, bit = slot): the light acts as connected and keeps its state here, but nothing is
+// sent to the real one. What the real one reports meanwhile goes to s_real, for when Demo is off again.
+static volatile uint32_t s_demo = 0;
+static Live s_real[LIGHTS];
+static inline bool demo(int s) { return s_demo >> s & 1; }
+static inline Live &real(int s) { return demo(s) ? s_real[s] : s_live[s]; }
 // Queued commands (newest wins), sent from loop().
 struct Want { bool pending = false; bool on = false; uint8_t level = 0; uint16_t transDs = 0; };
 static Want s_want[LIGHTS];
@@ -96,6 +102,12 @@ static uint8_t fromDevice(int s, int d) {
 class Broker : public PicoMQTT::Server {
  public:
   using PicoMQTT::Server::Server;
+  void relist() {                              // the list changed: which lights are connected already (mtx held)
+    for (const auto &c : conns) {
+      const int s = c.second > 0 ? slotForClient(c.first.c_str()) : -1;
+      if (s >= 0 && !real(s).online) { real(s).online = true; real(s).client = c.first; }
+    }
+  }
  protected:
   PicoMQTT::ConnectReturnCode auth(const char *id, const char *user, const char *pass) override {
     std::lock_guard<std::mutex> lk(mtx);
@@ -109,7 +121,7 @@ class Broker : public PicoMQTT::Server {
   static int slotForClient(const char *id) {
     const size_t n = strlen(id);
     for (int s = 0; s < LIGHTS; s++) {
-      if (!s_dev[s].type || s_dev[s].type == Kasa) continue;
+      if (!s_dev[s].type || s_dev[s].type == Kasa || !s_dev[s].node[0]) continue;
       const size_t k = strlen(s_dev[s].node);
       if (n == k && !strcmp(id, s_dev[s].node)) return s;
       if (n == k + 13 && !strncmp(id, s_dev[s].node, k) && id[k] == '-') return s;
@@ -121,7 +133,7 @@ class Broker : public PicoMQTT::Server {
     std::lock_guard<std::mutex> lk(mtx);
     ++conns[id];
     const int s = slotForClient(id);
-    if (s >= 0) { s_live[s].online = true; s_live[s].client = id; logf("%s connected", s_dev[s].name); }
+    if (s >= 0) { real(s).online = true; real(s).client = id; logf("%s connected", s_dev[s].name); }
     else logf("%s connected (not in the list)", id);
   }
   void on_disconnected(const char *id) override {
@@ -132,7 +144,7 @@ class Broker : public PicoMQTT::Server {
     if (c != conns.end() && --c->second > 0) return;
     if (c != conns.end()) conns.erase(c);
     for (int s = 0; s < LIGHTS; s++)
-      if (s_live[s].online && s_live[s].client == id) { s_live[s].online = false; logf("%s offline", s_dev[s].name); }
+      if (real(s).online && real(s).client == id) { real(s).online = false; logf("%s offline", s_dev[s].name); }
   }
 };
 static Broker *s_broker = nullptr;
@@ -140,7 +152,7 @@ static Broker *s_broker = nullptr;
 // "<node>/..." -> slot
 static int slotForTopic(const char *topic, const char **rest) {
   for (int s = 0; s < LIGHTS; s++) {
-    if (!s_dev[s].type || s_dev[s].type == Kasa) continue;
+    if (!s_dev[s].type || s_dev[s].type == Kasa || !s_dev[s].node[0]) continue;
     const size_t k = strlen(s_dev[s].node);
     if (!strncmp(topic, s_dev[s].node, k) && topic[k] == '/') { *rest = topic + k + 1; return s; }
   }
@@ -159,6 +171,7 @@ static void commanded(int s, bool on, uint8_t level) {
 }
 // After a light reports its state (mtx held).
 static void checkHand(int s) {
+  if (demo(s)) return;
   if ((!s_ctrl[s] && !s_scaled[s]) || !s_cmdKnown[s] || s_fade[s].active || s_want[s].pending) return;
   if (millis() - s_cmdAt[s] < SETTLE_MS) return;
   const Live &l = s_live[s];
@@ -177,7 +190,7 @@ static void onMessage(char *topic, char *payload) {
   const char *rest;
   const int s = slotForTopic(topic, &rest);
   if (s < 0) return;
-  Live &l = s_live[s];
+  Live &l = real(s);
   if (!strcmp(rest, "status")) { l.online = !strcmp(payload, "online"); return; }
   if (s_dev[s].type == Dimmer && !strcmp(rest, "light/dimmer/state")) {
     // {"state":"ON","brightness":178,...}
@@ -294,7 +307,7 @@ static void kasaTask(void *) {
       {
         std::lock_guard<std::mutex> lk(mtx);
         for (int s = 0; s < LIGHTS; s++)
-          if (s_dev[s].type == Kasa && kasa::normMac(s_dev[s].node).length()) {
+          if (s_dev[s].type == Kasa && !demo(s) && kasa::normMac(s_dev[s].node).length()) {
             anyMac = true;
             missing |= s_kip[s].isEmpty() || !s_live[s].online;
           }
@@ -312,11 +325,11 @@ static void kasaTask(void *) {
       std::lock_guard<std::mutex> lk(mtx);
       memcpy(auth, s_kasaAuth, 32);
       uint32_t oldest = 0; int n = 0;
-      for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type == Kasa) n++;
+      for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type == Kasa && !demo(s)) n++;
       // Spread: with n switches, one check every KASA_POLL_MS / n (at least KASA_GAP_MS).
       const bool checkDue = millis() - lastCheck >= max(KASA_GAP_MS, n ? KASA_POLL_MS / n : KASA_POLL_MS);
       for (int s = 0; s < LIGHTS; s++) {
-        if (s_dev[s].type != Kasa) continue;
+        if (s_dev[s].type != Kasa || demo(s)) continue;
         if (s_want[s].pending) { slot = s; cmd = true; wantOn = s_want[s].on; s_want[s].pending = false; break; }
         const uint32_t age = millis() - lastPoll[s];
         if (checkDue && age >= KASA_POLL_MS && age >= oldest) { oldest = age; slot = s; }
@@ -330,7 +343,7 @@ static void kasaTask(void *) {
     if (host.isEmpty()) {                                         // not found yet
       lastPoll[slot] = millis();
       std::lock_guard<std::mutex> lk(mtx);
-      if (s_live[slot].online) { s_live[slot].online = false; logf("%s offline (not found on the network)", s_dev[slot].name); }
+      if (!demo(slot) && s_live[slot].online) { s_live[slot].online = false; logf("%s offline (not found on the network)", s_dev[slot].name); }
       continue;
     }
     if (!cmd) lastCheck = millis();
@@ -344,7 +357,7 @@ static void kasaTask(void *) {
     memwatch::after(memwatch::Kasa, lowBefore, t0);
     lastPoll[slot] = millis();
     std::lock_guard<std::mutex> lk(mtx);
-    if (s_dev[slot].type != Kasa) continue;                              // list changed meanwhile
+    if (s_dev[slot].type != Kasa || demo(slot)) continue;                              // list changed meanwhile
     Live &l = s_live[slot];
     if (ok) {
       if (!l.online) logf("%s connected (Kasa %s)", s_dev[slot].name, host.c_str());
@@ -370,6 +383,8 @@ void begin() {
   memset(s_key, KEY_UNSET, sizeof(s_key));
   if (prefs.getBytesLength("dkeys") == sizeof(s_key)) prefs.getBytes("dkeys", s_key, sizeof(s_key));
   fillKeys();
+  s_demo = prefs.getUInt("demo", 0);
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && demo(s)) s_live[s].online = true;
   loadLooks();
   int n = 0; for (const Dev &d : s_dev) n += d.type != None;
   logf("%d light%s, broker %s", n, n == 1 ? "" : "s", s_on ? "on" : "off");
@@ -419,6 +434,13 @@ static void loopOnce() {
         s_want[s].pending = true; s_want[s].level = (uint8_t)lv;
         s_want[s].on = lv > 0 || !done;                 // stays on until the fade down ends
         if (!done && lv == 0) s_want[s].level = 1;
+      }
+      if (demo(s)) {                                    // done here: this is the light's state now
+        if (s_want[s].pending) {
+          s_want[s].pending = false; s_live[s].on = s_want[s].on;
+          if (s_dev[s].type == Dimmer && s_want[s].on) s_live[s].level = s_want[s].level;
+        }
+        todo[s].pending = false; continue;
       }
       if (s_dev[s].type == Kasa) { todo[s].pending = false; continue; }   // the Kasa task sends these
       todo[s] = s_want[s];
@@ -479,7 +501,7 @@ String devicesJson() {
     const int s = o[i];
     if (i) j += ',';
     j += "{\"s\":" + String(s) + ",\"name\":\"" + net::jsonEscape(s_dev[s].name) + "\",\"node\":\"" +
-         net::jsonEscape(s_dev[s].node) + "\",\"type\":\"" + typeName(s_dev[s].type) + "\",\"min\":" + String(s_dev[s].minLevel) + ",\"key\":" + String(s_key[s]) +
+         net::jsonEscape(s_dev[s].node) + "\",\"type\":\"" + typeName(s_dev[s].type) + "\",\"min\":" + String(s_dev[s].minLevel) + ",\"key\":" + String(s_key[s]) + (demo(s) ? ",\"demo\":true" : "") +
          (s_dev[s].type == Kasa && s_kip[s].length() ? ",\"at\":\"" + s_kip[s] + "\"" : String("")) + "}";
   }
   return j + "]";
@@ -720,7 +742,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   // Parse the list first; nothing changes unless all of it is good.
   Dev nd[LIGHTS]; memset(nd, 0, sizeof(nd));
   bool used[LIGHTS] = {false};
-  struct Row { int slot; uint8_t type; uint8_t minLevel; uint8_t key; String node, name; };
+  struct Row { int slot; uint8_t type; uint8_t minLevel; uint8_t key; bool demo; String node, name; };
   Row rows[LIGHTS]; int count = 0;
   int from = 0;
   while (from < (int)devs.length()) {
@@ -738,23 +760,27 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
     r.minLevel = (uint8_t)constrain(line.substring(c + 1, d).toInt(), 0, 128);
     const int kc = line.indexOf(',', c + 1);
     r.key = kc > 0 && kc < d ? (uint8_t)line.substring(kc + 1, d).toInt() : KEY_NEW;   // Settings sends none; -1 (older backups) = KEY_UNSET
-    if (r.key > DECK_KEYS && r.key != KEY_UNSET) r.key = KEY_NEW;
+    if ((r.key > DECK_KEYS && r.key != KEY_UNSET) || line[kc + 1] == ',') r.key = KEY_NEW;
+    const int dc = kc > 0 && kc < d ? line.indexOf(',', kc + 1) : -1;
+    r.demo = dc > 0 && dc < d && line[dc + 1] == '1';
     r.name = line.substring(d + 1); r.name.trim();
     if (!r.type) return "Pick dimmer or switch for each light.";
     if (r.name.isEmpty() || r.name.length() > LABEL_MAX) return "Light names are 1-" + String(LABEL_MAX) + " characters.";
-    if (r.type == Kasa) {
+    if (r.demo && r.node.isEmpty()) {}                   // its address can come later
+    else if (r.type == Kasa) {
       IPAddress ip;
       const String mac = kasa::normMac(r.node);
       if (mac.length()) r.node = mac;
       else if (!ip.fromString(r.node)) return "\"" + r.name + "\": enter the Kasa switch's IP or MAC address.";
     }
+    else if (r.node.isEmpty()) return "\"" + r.name + "\": enter its ESPHome name.";
     else if (!validNode(r.node)) return "\"" + r.node + "\": ESPHome names use letters, numbers, - and _ (up to 31).";
-    for (int k = 0; k < count; k++) if (rows[k].node == r.node) return "\"" + r.node + "\" is in the list twice.";
+    for (int k = 0; k < count; k++) if (r.node.length() && rows[k].node == r.node) return "\"" + r.node + "\" is in the list twice.";
     if (r.slot >= 0 && r.slot < LIGHTS && !used[r.slot]) used[r.slot] = true; else r.slot = -1;
     count++;
   }
   bool anyEsp = false;
-  for (int i = 0; i < count; i++) anyEsp |= rows[i].type == Dimmer || rows[i].type == Switch;
+  for (int i = 0; i < count; i++) anyEsp |= !rows[i].demo && (rows[i].type == Dimmer || rows[i].type == Switch);
   if (on && anyEsp && pass.isEmpty() && s_pass.isEmpty()) return "ESPHome lights need an MQTT password: set one under ESPHome devices first.";
   bool fresh[LIGHTS] = {false};
   for (int i = 0; i < count; i++) {                // new lights take free slots
@@ -773,11 +799,23 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
-    s_live[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_pin[s] = false; s_kip[s] = "";
+    s_live[s] = Live(); s_real[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_pin[s] = false; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
   memcpy(s_dev, nd, sizeof(s_dev));
+  uint32_t dm = 0;
+  for (int i = 0; i < count; i++) if (rows[i].demo) dm |= 1u << rows[i].slot;
+  for (int s = 0; s < LIGHTS; s++) {
+    if ((s_demo ^ dm) >> s & 1) {                                     // switched: nothing queued crosses over
+      s_want[s] = Want(); s_fade[s] = Fade(); s_cmdKnown[s] = false;
+      if (dm >> s & 1) s_real[s] = s_live[s]; else s_live[s] = s_real[s];
+    }
+    if (dm >> s & 1) s_live[s].online = true;
+  }
+  if (dm != s_demo) { s_demo = dm; prefs.putUInt("demo", dm); }
+  // An ESPHome light that connected before it was in the list (or before its address was): it's here.
+  if (s_broker) s_broker->relist();
   for (int i = 0; i < count; i++)                                    // no key sent: a light that was there keeps its own
     if (rows[i].key != KEY_NEW || fresh[rows[i].slot] || s_key[rows[i].slot] > DECK_KEYS) s_key[rows[i].slot] = rows[i].key;
   for (int s = 0; s < LIGHTS; s++) if (!nd[s].type) s_key[s] = KEY_NEW;
