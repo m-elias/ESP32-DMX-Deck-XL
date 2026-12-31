@@ -31,6 +31,20 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px). Needs the ESP32-P4 board |
 | Push button (optional) | From GPIO23 to GND: the P4's reset button (see [Sign-in](#sign-in)). The board's own BOOT button shares a pin with Ethernet, so the firmware can't use it |
 
+**The P4 with the SparkFun DMX to LED Shield** ([DEV-15110](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html)),
+by jumper wires instead of a plain RS-485 module, with no Feather on the shield. Worked out from
+both schematics, **not tested yet**; check the pin positions against your boards before powering up:
+
+| P4 header (P6) | Shield |
+|---|---|
+| GPIO20 (pin 14) | 16-pin header, position 14 (RX) |
+| GPIO21 (pin 12) | 16-pin header, position 15 (TX) |
+| GPIO22 (pin 11) | 16-pin header, position 16 (EN) |
+| 3V3 (pin 2) | 16-pin header, position 2 (3.3 V, for the optocouplers) |
+| 5V and GND (pins 1 and 13) | 5 V screw terminal, + and − |
+
+The 10K pull-down is for a plain module: leave it out with this shield.
+
 **ESP32-S3, for testing only:** the `feather-s3` build runs on the
 [Adafruit ESP32-S3 Feather (#5477)](https://www.adafruit.com/product/5477) with the
 [SparkFun DMX to LED Shield (DEV-15110)](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html)
