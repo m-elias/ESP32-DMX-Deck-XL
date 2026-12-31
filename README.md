@@ -29,7 +29,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | Waveshare ESP32-P4-WIFI6-POE-ETH | Runs everything; the deck plugs into its USB-A socket. Wired Ethernet, and Wi-Fi on a second chip (attach the antenna) |
 | Isolated 3.3 V RS-485 module with a DE/RE pin | For the P4: RX GPIO20, TX GPIO21, DE + /RE GPIO22 with a 10K pull-down. Not tested yet |
 | Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px). Needs the ESP32-P4 board |
-| Push button (optional) | From GPIO23 to GND: the P4's reset button (see [Sign-in](#sign-in)). The board's own BOOT button shares a pin with Ethernet, so the firmware can't use it |
+| Recovery button (optional) | A push button from GPIO23 to GND. It doesn't restart the chip like the board's RESET button does. A tap approves a waiting sign-in, holding it 10–30 s clears the admin password, and 30 s erases every setting (see [Sign-in](#sign-in)). It does the job BOOT does on other boards: on the P4, BOOT shares a pin with Ethernet |
 
 **The P4 with the SparkFun DMX to LED Shield** ([DEV-15110](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html)),
 by jumper wires instead of a plain RS-485 module, with no Feather on the shield. Worked out from
@@ -325,11 +325,11 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 - Five wrong passwords pause sign-in for 30 s.
 - The pages use plain HTTP: keep the device on a staff/AV network, not guest Wi-Fi.
 
-**Forgotten admin password:** hold the board's **BOOT** button (P4: the optional button on GPIO23) 10–30 s and let go
+**Forgotten admin password:** hold the board's **BOOT** button (P4: the optional recovery button on GPIO23) 10–30 s and let go
 (30 s erases every setting). Or, if an admin turned on **Settings › Password reset
 from the deck**: hold **Lock + Status** (page 1) while switching the
 device on, for about 15 s. Either clears the admin password and signs everyone
-out; Wi-Fi, presets and settings stay.
+out; Wi-Fi, presets and settings stay. The button also puts fixed IP addresses back to automatic.
 
 ## Updates and backups
 
