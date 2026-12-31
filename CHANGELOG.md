@@ -38,6 +38,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Page 2: a single light's key turns it on at the Lights −/+ brightness, like the presets (it came on at full).
 - All keys use the thinner font (it was bold where it fitted): sharper on the XL.
 - P4: the web pages call the optional button on GPIO23 the recovery button (it was "reset"; it doesn't restart the chip).
+- A preset keeps its key when its Zone setting changes: 1 to 8 are on row 1 and 9 to 16 on row 2, and
+  one that isn't a zone acts as a scene there too. (It used to leave the deck when the other row was full.)
+- Zones and house lights that are off have their own key colours: blue and olive brown.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and
   its signal.

@@ -608,7 +608,7 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
     </div>
     <div class="tb-row" id="tbEdit" style="display:none">
       <span class="tb-what" id="edWhat"></span>
-      <select id="edPick" onchange="pickEdit()" style="max-width:220px" title="Presets not on the deck (more than 7 scenes or 8 zones) are here too"></select>
+      <select id="edPick" onchange="pickEdit()" style="max-width:220px" title="Presets not on the deck (above 16) are here too"></select>
       <button class="touch-button" id="saveBtn" data-dirty="own" onclick="save()" disabled>Save</button>
       <button class="touch-button secondary" id="revertBtn" onclick="revertEdit()" disabled>Revert</button>
     </div>
@@ -647,7 +647,7 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
             <input type="checkbox" id="opEdit" onchange="checkDirty()" style="width:28px;height:28px;flex:none">
           </label>
           <label class="row" id="zoneRow" style="justify-content:space-between;cursor:pointer;margin-top:10px">
-            <span>Zone (row 2 of the deck: a tap adds it to what's playing)</span>
+            <span>Zone (a tap adds it to what's playing; off: a tap plays it alone, as a scene)</span>
             <input type="checkbox" id="zoneEdit" onchange="zoneSet()" style="width:28px;height:28px;flex:none">
           </label>
         </div>
@@ -858,7 +858,7 @@ function renderTools(){
   $('tbUndo').style.display=u&&u.edit&&!picking?'':'none';
   if(u) $('undoBtn').textContent='Undo save of "'+u.name+'"';
   if(ed) $('edWhat').innerHTML='Editing <b>'+esc(data.presets[ed.n-1].name)+'</b>'+'<small>Tap another preset on the deck, or pick one here.</small>';
-  // Every preset, also those the deck doesn't show (more than 7 scenes or 8 zones).
+  // Every preset, also those the deck doesn't show (above 16).
   const opts='<option value="">Edit another…</option>'+data.presets.filter(x=>x.edit||x.hedit)
     .map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}${x.zone?' (zone)':''}</option>`).join('');
   if($('edPick').innerHTML!==opts) $('edPick').innerHTML=opts;

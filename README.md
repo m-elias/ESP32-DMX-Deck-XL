@@ -150,8 +150,8 @@ On the P4, Ethernet and Wi-Fi have different MAC addresses, so a DHCP reservatio
 
 ```
 Page 1 (Presets):
-  Off       Scene     Scene     Scene     Scene     Scene     Scene     Scene      first 7 scenes
-  Zone      Zone      Zone      Zone      Zone      Zone      Zone      Zone       first 8 zones
+  Off       Scene     Scene     Scene     Scene     Scene     Scene     Scene      presets 2-8
+  Zone      Zone      Zone      Zone      Zone      Zone      Zone      Zone       presets 9-16
   House     House     House     House     House     House     House     Dimmers    house lights
   Lights -  Lights +  Fade      Zones off House off Lock      Status    Lights >
 
@@ -167,15 +167,16 @@ Page 2 (Lights):
 </p>
 
 - **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
-  the preset editor (admin). Zones have their own key colour (dark grey, amber
-  when playing). Row 1 shows Off and the first 7 scenes, row 2 the first 8 zones,
-  both in preset order; by default presets 2–8 are scenes and 9–16 zones. A tap on
+  the preset editor (admin). Zones have their own key colour (blue, amber
+  when playing); house lights are olive brown, cream when on. A preset's number decides
+  its key: 1 (Off) to 8 on row 1, 9 to 16 on row 2. By default 2–8 are scenes and 9–16 zones,
+  but either kind works on either row. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
   out. Combined presets take each channel's highest level, so a zone can bring
   lights up but not dim or turn off what the scene has on.
   A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
   zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Presets the deck
-  can't show (more than 7 scenes or 8 zones) can still be edited from the list
+  doesn't show (above 16) can still be edited from the list
   in **Edit a preset**.
 - **Each light** (page 2): the DMX channels in use, by their names from Settings
   (or "Ch 1"…). A tap turns the light on over what's playing, at the brightness

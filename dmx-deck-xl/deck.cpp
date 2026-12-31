@@ -76,7 +76,7 @@ void togglePage() { s_page = s_page ? 0 : 1; }
 
 // ---- layout -----------------------------------------------------------------
 // 4 rows of 8. Key k: row k / 8, column k % 8 (left to right, top row first).
-//   Page 1  row 1: Off + the first 7 scenes      row 2: the first 8 zones
+//   Page 1  row 1: presets 1 (Off) to 8          row 2: presets 9-16 (zones, unless changed)
 //   Page 2  rows 1-2: DMX channels 1-16 (each light on its own key)
 //   Both    row 3: house lights (switches, then the dimmers together)
 //           row 4: the command keys below
@@ -104,14 +104,9 @@ static Role roleOf(int k, int page) {
 }
 static Role roleOf(int k) { return roleOf(k, s_page); }
 
+// By number, so a preset keeps its key whether it's a scene or a zone.
 int presetForKey(int k, int page) {
-  if (page || k < 0 || k >= 2 * COLS) return 0;
-  const bool zoneRow = k >= COLS;
-  int want = k % COLS;                        // the how-manyth on its row
-  if (!zoneRow) { if (want == 0) return 1; want--; }      // row 1 starts with Off
-  for (int n = 2; n <= presets::COUNT; n++)
-    if (presets::isZone(n) == zoneRow && want-- == 0) return n;
-  return 0;
+  return page || k < 0 || k >= 2 * COLS || k >= presets::COUNT ? 0 : k + 1;
 }
 int presetForKey(int k) { return presetForKey(k, s_page); }
 
@@ -158,7 +153,10 @@ void housePin(int i) { house::deckPin(i); }
 uint32_t s_clearedAt = 0;          // when the deck cleared the passwords (shown on Status)
 
 constexpr uint32_t FN_BG = 0x1F2A38, NAV_BG = 0x2F4A6B, DIM = 0x4A4F57;
-constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // zones, lights, house: off
+constexpr uint32_t OFF_BG = 0x262626, OFF_FG = 0xB8B8B8;           // single lights: off
+// Zones and house lights that are off: a colour each, to tell them from scenes (black) at a
+// glance; clear of the grand master's orange, the command keys' slate and Manual's purple.
+constexpr uint32_t ZONE_BG = 0x1C2C9A, ZONE_FG = 0xD5DBFF, HOFF_BG = 0x46390F, HOFF_FG = 0xEFE2B4;
 constexpr uint32_t LIT_BG = 0xF0B429, HOUSE_BG = 0xFFF1CC;          // ... on
 
 static void fmtDs(char *out, size_t n, uint16_t ds) {
@@ -205,7 +203,7 @@ Face faceFor(int k, bool web) {
       f.fg = flash ? 0x000000 : 0xFFFFFF;
       return f;
     }
-    if (zone) { f.bg = OFF_BG; f.fg = OFF_FG; }      // zones: their own colour, to tell them from scenes
+    if (zone) { f.bg = ZONE_BG; f.fg = ZONE_FG; }
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
     // it saves the changes into it).
@@ -257,7 +255,7 @@ Face faceFor(int k, bool web) {
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
     else if (h.on) { f.bg = HOUSE_BG; f.fg = 0x2A2000; }
-    else { f.bg = OFF_BG; f.fg = OFF_FG; }
+    else { f.bg = HOFF_BG; f.fg = HOFF_FG; }
     if (lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     return f;
   }
