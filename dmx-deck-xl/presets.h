@@ -71,6 +71,10 @@ int  active();                    // last recalled or added preset (leads a comb
 void toggle(int n);               // add n to what's playing, or take it out (Off: plays alone)
 void zonesOff();                  // take every zone out of what's playing (only zones: Off)
 bool anyZonePlaying();
+bool lit(int n);                  // its key is lit: playing, or a zone the playing scene was saved with
+uint32_t playingZones();          // bit n = zone n lit
+uint32_t zonesOf(int n);          // the zones scene n was saved with
+void setZonesOf(int n, uint32_t zones);
 void revert();                    // drop changes made by hand: what's playing, as saved
 bool playing(int n);              // n is part of what's playing
 void trim(int n, int dir);        // Lights -/+ for playing preset n only (dir -1/+1 by the Lights step; 0 = as saved)
