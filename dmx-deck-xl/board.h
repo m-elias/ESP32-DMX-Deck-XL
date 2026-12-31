@@ -22,7 +22,7 @@
 // The board's BOOT button is on GPIO35, which Ethernet uses. An optional push button
 // from GPIO23 to GND does the same job; nothing connected = never pressed.
 #define BUTTON_PIN        23
-#define WEBUI_BUTTON_NAME "reset (GPIO23, if fitted)"
+#define WEBUI_BUTTON_NAME "recovery (GPIO23, if fitted)"
 #else
 #define BOARD_NAME        "SparkFun ESP32 Thing Plus"
 #define DECK_PORT_TEXT    ""
