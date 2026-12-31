@@ -37,6 +37,9 @@ a.dkey.other{color:#bbb;}
 .dkey.addrk{flex-direction:column; font:normal clamp(8px, 3.1cqw, 18px)/1.3 system-ui, sans-serif; padding:0 1px !important; white-space:nowrap;}
 .deck.editing .dkey.fn.page{opacity:1; box-shadow:inset 0 0 0 3px #f39c12;}
 .deck.editing .dkey.can::after{content:"✎"; position:absolute; top:3%; right:6%; font-size:.85em; color:#f39c12;}
+.deck.editing .dkey.lit.can{box-shadow:inset 0 0 0 3px #f39c12, inset 0 0 0 5px rgba(0,0,0,.7);}
+.deck.editing .dkey.lit.cur{box-shadow:inset 0 0 0 3px var(--accent), inset 0 0 0 5px rgba(0,0,0,.7) !important;}
+.deck.editing .dkey.lit.can::after{color:#000; top:8%; right:9%;}
 .deck.editing .dkey.no{opacity:.45;}
 .deck.editing .dkey.no::after{content:"🔒"; position:absolute; top:3%; right:5%; font-size:.6em;}
 .dkey.cur{box-shadow:inset 0 0 0 3px var(--accent) !important;}

@@ -791,9 +791,9 @@ function render(){
     if(k=='s'){
       const s=data.presets[arg-1];
       const ok=picking?s.edit:(s.edit||s.hedit);
-      const cls=['dkey',choosing?(ok?'can':'no'):'',mode=='edit'&&ed&&ed.n==s.n?'cur':''].join(' ');
+      const cls=['dkey',choosing?(ok?'can':'no')+(f[2]=='#000000'?' lit':''):'',mode=='edit'&&ed&&ed.n==s.n?'cur':''].join(' ');
       const title=choosing?(ok?(picking?'Save here':s.edit?'Edit':'House lights only'):s.n==1?'Fixed':'Admin only'):s.zone?'Add or take out':'Play';
-      return `<button class="${cls}" style="${choosing?'':fc.style}" onclick="keyTap(${s.n})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
+      return `<button class="${cls}" style="${fc.style}" onclick="keyTap(${s.n})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
     }
     if(k=='c') return `<button class="dkey light" style="${fc.style}" onclick="fnKey('k=${arg}')" title="On or off">${fc.html}</button>`;
     if(k=='h') return f[0]?`<button class="dkey light${f[5]?' pinned':''}" style="${fc.style}" onclick="houseKey(${arg})" onpointerdown="houseDown(${arg})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${f[5]?'On or off. Pinned: presets leave it alone. Hold to unpin':'On or off. Hold to pin it: presets then leave it alone'}">${fc.html}</button>`
