@@ -126,9 +126,9 @@ void setMaxBrightness(int pct) {
 }
 // The XL's backlight hardly changes between 50 and 80 of what it's sent (seen on the
 // deck, up and down alike), so the shown 10-100 % skips that stretch: ten steps that each
-// make a visible difference.
+// make a visible difference. 87 and 93 for 80 and 90 % were a jump, then hardly a change.
 static uint8_t backlight(int pct) {
-  static const uint8_t SEND[] = {10, 17, 23, 30, 37, 43, 50, 87, 93, 100};   // for 10, 20 ... 100 %
+  static const uint8_t SEND[] = {10, 17, 23, 30, 37, 43, 50, 83, 90, 100};   // for 10, 20 ... 100 %
   pct = constrain(pct, 10, 100);
   const int i = pct / 10 - 1, part = pct % 10;
   return part ? SEND[i] + (SEND[i + 1] - SEND[i]) * part / 10 : SEND[i];
