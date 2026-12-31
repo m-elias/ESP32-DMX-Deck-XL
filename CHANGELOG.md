@@ -14,6 +14,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: saving a zone on the Lights page turned it into a scene, so it left the deck's zone row.
   Its Zone switch in the preset editor puts it back.
 - Fix: backups didn't include which presets are zones.
+- Fix: plugging Ethernet back in left the device on Wi-Fi when Wi-Fi's fixed address is the one
+  the router gives Ethernet.
 - Network page: the password fields show a faded "Unchanged" when a password is saved, like Settings.
 - Deck −/+: every 10 % step now changes the XL's backlight (50 to 80 % looked the same). Settings
   below 100 % are a little dimmer than before at the same number; the maximum is in Settings.
