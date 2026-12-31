@@ -258,7 +258,7 @@ static void sendPresets(AsyncWebServerRequest *r, bool full) {
           st->part++;
           st->cur = !st->full ? String("}") :
               ",\"faces\":" + deck::facesJson() + ",\"page\":" + String(deck::page()) + ",\"locked\":" + (deck::locked() ? "true" : "false") +
-              ",\"hdev\":" + (house::enabled() ? house::devicesJson() : String("[]")) +
+              ",\"hkeys\":" + String(house::houseKeys()) + ",\"kmap\":" + deck::keyMapJson() + ",\"hdev\":" + (house::enabled() ? house::devicesJson() : String("[]")) +
               ",\"hs\":" + (house::enabled() ? house::stateJson() : String("[]")) +
               ",\"hstep\":" + String(house::stepMs()) + "}";
           continue;
@@ -319,9 +319,29 @@ static void addPresetRoutes() {
       if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u, fresh);
       house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master(), fresh);
     }
+    // Put it on this deck key (2-24, admin).
+    if (e.isEmpty() && intArg(r, "key", 0) && auth::roleOf(r) == auth::Role::Admin) e = deck::setKeyPreset(intArg(r, "key", 0), intArg(r, "n", 0));
     // Saved while previewed on stage: the stage now shows this preset.
     if (e.isEmpty() && formArg(r, "activate") == "1") presets::setActive(intArg(r, "n", 0));
-    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, false);
+    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, true);
+  });
+  server.on("/api/presets/delete", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (auth::roleOf(r) != auth::Role::Admin) { r->send(403, "text/plain", "Only the admin can delete presets."); return; }
+    const int n = intArg(r, "n", 0);
+    const String e = presets::remove(n);
+    if (e.length()) { r->send(400, "text/plain", e); return; }
+    deck::presetRemoved(n);
+    sendPresets(r, true);
+  });
+  // Deck keys: "key" 2-24 with "lights" (slots) = for these house lights. Restore: "map" (preset
+  // on each key) and "house" (the keys for house lights, as bits).
+  server.on("/api/deck/keys", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e;
+    if (r->hasParam("map", true)) e = deck::setKeyMap(formArg(r, "map"));
+    if (e.length()) {}
+    else if (r->hasParam("house", true)) house::setHouseKeys(strtoul(formArg(r, "house").c_str(), nullptr, 10));
+    else e = house::setKeyLights(intArg(r, "key", 0), formArg(r, "lights"));
+    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, true);
   });
   server.on("/api/presets/undo", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (deck::locked() && auth::roleOf(r) != auth::Role::Admin) { r->send(423, "text/plain", "The deck is locked."); return; }
@@ -410,7 +430,8 @@ void appMe(String &j, const auth::Who &who) {
 // The Deck's part of the backup: the same layout as before the shared web UI.
 void appBackup(String &j, bool secrets) {
   j += ",\"settings\":" + presets::settingsJson();
-  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner()) + ",\"deckColours\":" + deck::keyColoursJson(false);
+  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner()) + ",\"deckColours\":" + deck::keyColoursJson(false) +
+       ",\"deckHouseKeys\":" + String(house::houseKeys()) + ",\"deckKeys\":" + deck::keyMapJson();
   j += ",\"presets\":[";
   for (int n = 1; n <= presets::COUNT; n++) {
     const presets::Preset &s = presets::get(n);

@@ -166,26 +166,26 @@ Page 2 (Lights):
   <img src="docs/xl-page2-mockup.png" alt="Mock-up of the Stream Deck XL's page 2: each light on its own key" width="480">
 </p>
 
-- **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
-  the preset editor (admin). Zones have their own key colour (grey by default, amber
-  when playing); house lights are teal by default, cream when on. A preset's number decides
-  its key: 1 (Off) to 8 on row 1, 9 to 16 on row 2. By default 2–8 are scenes and 9–16 zones,
-  but either kind works on either row. A tap on
+- **Any key of rows 1–3 but Off** can be a scene, a zone or house lights (admin): Lights page, **Edit a
+  key**, tap the key, then Scene, Zone or House light at the top. The mock-up is the layout it starts with.
+  Something you replace stays saved: pick it under **On this key** on any key to have it back. Picking one
+  that's on another key makes the two keys change places. **Delete** (at the bottom) removes a scene or
+  zone for good and empties its key. Up to 30 with Off.
+- **Scenes and zones:** every preset (except Off) is a scene or a zone. Zones have their own key colour (grey by default, amber
+  when playing); house lights are teal by default, cream when on. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
   out. Combined presets take each channel's highest level, so a zone can bring
   lights up but not dim or turn off what the scene has on.
   A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
-  zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Presets the deck
-  doesn't show (above 16) can still be edited from the list
-  in **Edit a preset**.
+  zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Those that
+  aren't on a key can still be edited from the list in **Edit a key**.
 - **Each light** (page 2): the DMX channels in use, by their names from Settings
   (or "Ch 1"…). A tap turns the light on over what's playing, at the brightness
   Lights −/+ is at (and it follows them), or off.
-- **House lights** (row 3, both pages): the on/off switches in page order, then
-  all the dimmers together on the last key (named by what their names start with,
-  e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key
-  turns them all off if any is on, else all on (at the Lights −/+ brightness, at least
-  10 %, and following it).
+- **House lights** (row 3 at first; page 2 shows the same row 3): each key switches the lights chosen
+  for it. Several on one key work together, named by what their names start with, e.g. "Track"; dimmers
+  show their level when on. A quick press switches them when you let go: all off if any is on, else all on
+  (dimmers at the Lights −/+ brightness, at least 10 %, and following it).
 - **Zones leave house lights alone:** only scenes and Off control them.
 - **Which house lights a scene controls:** hold the scene's key and the house light keys show what
   it does with each: On, Off, a level, or Leave (playing it doesn't touch that light). Tap one
@@ -266,7 +266,7 @@ lights, and one colour for the command keys, with a reset per row and for all. T
 whichever reads better.
 
 **Lights page:** the deck's keys, live faders and the preset editor.
-**Edit a preset**, then tap its key.
+**Edit a key**, then tap it.
 The editor has name, fade, the channel levels, house lights, **Copy from stage**
 and **Copy … from** another preset (levels and house lights). While choosing
 a preset, the other function keys are dimmed and do nothing.

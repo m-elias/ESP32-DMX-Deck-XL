@@ -42,25 +42,32 @@ void loop();                            // nothing: the broker runs in its own t
 bool any();                             // at least one light set up
 bool enabled();                         // Settings > House lights > Turned on
 // For the Lights page: the lights in page order, and their live state.
-String devicesJson();                   // [{"s":slot,"name":..,"node":..,"type":"dimmer"|"switch","min":0-255}, ...]
+String devicesJson();                   // [{"s":slot,"name":..,"node":..,"type":"dimmer"|"switch","min":0-255,"key":0-24}, ...]
 String stateJson();                     // [[slot,online,on,level], ...] in page order
 // Live control from the page: dimmers 0-255 (0 = off), switches 0/1.
 void set(int slot, int value);
 
-// The deck's house row (8 keys): the on/off switches in page order on the first
-// keys, and all the dimmers together on the last key (e.g. "Track Left" and
-// "Track Right" -> "Track"). Without dimmers the last key takes an 8th switch.
-constexpr int DECK_KEYS = 8;
+// House lights on the deck: any key of rows 1-3 but Off (key 1) can be for house lights
+// (HOUSE_KEYS_DEFAULT: row 3); the others are presets. Each light is on one key, or on none.
+// Lights on the same key work together, named by the words their names start with (e.g.
+// "Track Left" and "Track Right" -> "Track"), else "Track Left +1".
+constexpr int DECK_KEYS = 24;
+constexpr uint32_t HOUSE_KEYS_ALL = 0xFFFFFE, HOUSE_KEYS_DEFAULT = 0xFF0000;   // bit k-1 = key k
+bool     isHouseKey(int key);            // key 1-24 is for house lights
+uint32_t houseKeys();
+void     setHouseKeys(uint32_t keys);    // a key that's no longer one keeps its lights for when it's one again
+void     swapKeys(int a, int b);         // the lights and the kind of keys a and b (1-24)
+String   setKeyLights(int key, const String &slots);   // key is for house lights, these ones ("0,3"; they leave their old key)
 struct DeckKey {
-  char    name[LABEL_MAX + 1];           // "" = nothing on this key
-  bool    dimmers;                       // the dimmers' key
-  bool    online;                        // (dimmers: any of them)
-  bool    on;                            // (dimmers: any of them)
+  char    name[LABEL_MAX + 5];           // "" = nothing on this key
+  bool    dimmers;                       // a dimmer is on it
+  bool    online;                        // any of them
+  bool    on;                            // any of them
   uint8_t level;                         // dimmers: the highest level (0-255)
   bool    pinned;                        // presets leave it alone
 };
-DeckKey deckKey(int i);
-void    deckTap(int i);                  // switch: toggle; dimmers: any on -> all off, else all on
+DeckKey deckKey(int i);                  // i = 0-23 (key - 1), as in the calls below
+void    deckTap(int i);                  // any on -> all off, else all on
 void    deckPin(int i);                  // key held: presets leave its light(s) alone, or set them again
 void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
 bool    unpinnedOn();                    // a light that isn't pinned is on
@@ -70,7 +77,8 @@ void    allOff();                        // every house light off
 
 // Settings (admin)
 String configJson(bool withPassword);   // broker on/off, login (password only for backups), devices
-// devs: one line per light in page order, "slot|type|node|min|name" (slot -1 = new; min 0-255, dimmers).
+// devs: one line per light in page order, "slot|type|node|min,key|name" (slot -1 = new; min 0-255, dimmers;
+// deck key 1-24, 0 none, -1 as in an older backup; without ",key" a light keeps its own).
 // pass: "" keeps the current one.
 String saveConfig(bool on, const String &user, const String &pass, const String &devs, int stepMs = 0,
                   const String &kasaUser = "", const String &kasaPass = "", const String &kasaHash = "");
@@ -96,11 +104,12 @@ void   activate(int n);                  // preset n is on stage without a recal
 void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)
 void   captureInto(int n, int pct, bool fresh);      // web save: the house lights as they are now into preset n; the stage stays
 void   bake(int n, int pct, bool fresh);             // preset n saved from the stage at master pct
+void   forget(int n);                    // preset n is deleted
 bool   allLeave(int n);                  // preset n sets no house light
 // Deck: a scene's key held and a house light's key tapped: Leave <-> as it is now (pct: the
 // master baked in, 100 with a grand master). lookKey: what the scene does with that key's lights.
 void   deckLook(int n, int i, int pct);
-struct LookKey { char name[LABEL_MAX + 1]; uint8_t mode; uint8_t level; };
+struct LookKey { char name[LABEL_MAX + 5]; uint8_t mode; uint8_t level; };
 LookKey lookKey(int n, int i);
 void   keepForUndo(int n);
 void   undo(int n);

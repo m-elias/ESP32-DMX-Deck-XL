@@ -45,6 +45,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Settings > Stream Deck: choose the key colours of scenes, zones and house lights (inactive and active) and
   of the command keys, shown on the deck while choosing; the text turns black or white to suit. By default zones are now a lighter
   grey and house lights teal.
+- Lights page, Edit a key: any key of rows 1-3 but Off can be a scene, a zone or house lights. Scenes and zones
+  can move between keys, stay saved without one, and can be deleted. Lights on the same key switch together.
+  30 presets (was 17). The layout is in backups; without one, today's layout is used.
 - Lights page: scene and zone keys keep their own colours while editing.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and

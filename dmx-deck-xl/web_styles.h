@@ -86,10 +86,16 @@ a.dkey.other{color:#bbb;}
 .toolbar .modeseg{flex:0 1 360px; margin:0;}
 .toolbar .tb-row{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px;}
 .toolbar .tb-prev{flex:1 1 100%; order:9; max-width:460px; margin:4px auto 0;}
+#typeSeg{margin:0;}
+#typeSeg button{min-height:48px;}
+.onkey{display:flex; align-items:center; gap:12px; margin:12px 0 4px;}
+.onkey label{flex:none; margin:0;}
+.onkey select{flex:1; min-width:0; margin:0;}
 .toolbar .tb-prev .hint{margin:4px 0 0; text-align:center;}
 .toolbar .touch-button{width:auto; margin:0; min-height:48px; padding:10px 18px;}
 .toolbar .tb-what{color:#dde2e8; text-align:center;}
 .toolbar .tb-what small{display:block; color:#93a0b3; font-size:.85em;}
+.toolbar #tbUndo{flex-basis:100%;}
 .toolbar .ed-note{flex-basis:100%; text-align:center; margin:0; min-height:0;}
 .toolbar .ed-note:empty{display:none;}
 .toolbar.edit-mode,#fadersCard.edit-mode,#deckCard.edit-mode{box-shadow:inset 0 0 0 2px #e0a030;}

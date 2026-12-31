@@ -21,6 +21,9 @@ static bool   s_begun = false;
 static bool   s_on = false;             // broker enabled
 static String s_user, s_pass;
 static Dev    s_dev[LIGHTS];
+static uint8_t s_key[LIGHTS];            // deck key 1-24, 0 = none (stored by itself: older firmware can still read s_dev)
+constexpr uint8_t KEY_UNSET = 255, KEY_NEW = 254;
+static volatile uint32_t s_houseKeys = HOUSE_KEYS_DEFAULT;   // bit k-1: deck key k is for house lights
 static Look   s_look[presets::COUNT];
 static Look   s_undoLook;
 static int    s_undoN = 0;
@@ -201,6 +204,27 @@ static void loadDevs() {
   }
   for (Dev &d : s_dev) { d.name[LABEL_MAX] = 0; d.node[NODE_MAX] = 0; if (d.type > Kasa) d.type = None; }
 }
+// Lights without a key. KEY_UNSET (saved before keys could be chosen): switches on the first free
+// house keys in page order, the dimmers together on the last one, as it used to be fixed.
+// KEY_NEW (just added in Settings): the first free house key.
+static int ordered(int out[LIGHTS]);
+static void fillKeys() {
+  int o[LIGHTS]; const int n = ordered(o);
+  int last = 0;
+  for (int f = 1; f <= DECK_KEYS; f++) if (isHouseKey(f)) last = f;
+  bool taken[DECK_KEYS + 1] = {false};
+  for (int k = 0; k < n; k++) {
+    uint8_t &key = s_key[o[k]];
+    if (key == KEY_UNSET && s_dev[o[k]].type == Dimmer) key = last;
+    if (key <= DECK_KEYS) taken[key] = true;
+  }
+  for (int k = 0; k < n; k++) {
+    uint8_t &key = s_key[o[k]];
+    if (key <= DECK_KEYS) continue;
+    key = 0;
+    for (int f = 1; f <= DECK_KEYS && !key; f++) if (isHouseKey(f) && !taken[f]) { key = f; taken[f] = true; }
+  }
+}
 static void loadLooks() {
   memset(s_look, 0, sizeof(s_look));
   for (int n = 1; n <= presets::COUNT; n++) {
@@ -342,6 +366,10 @@ void begin() {
   s_kasaSet = prefs.getBytesLength("kauth") == 32 && prefs.getBytes("kauth", s_kasaAuth, 32) == 32;
   s_kasaUser = prefs.getString("kuser", "");
   loadDevs();
+  s_houseKeys = prefs.getUInt("hkeys", HOUSE_KEYS_DEFAULT) & HOUSE_KEYS_ALL;
+  memset(s_key, KEY_UNSET, sizeof(s_key));
+  if (prefs.getBytesLength("dkeys") == sizeof(s_key)) prefs.getBytes("dkeys", s_key, sizeof(s_key));
+  fillKeys();
   loadLooks();
   int n = 0; for (const Dev &d : s_dev) n += d.type != None;
   logf("%d light%s, broker %s", n, n == 1 ? "" : "s", s_on ? "on" : "off");
@@ -451,7 +479,7 @@ String devicesJson() {
     const int s = o[i];
     if (i) j += ',';
     j += "{\"s\":" + String(s) + ",\"name\":\"" + net::jsonEscape(s_dev[s].name) + "\",\"node\":\"" +
-         net::jsonEscape(s_dev[s].node) + "\",\"type\":\"" + typeName(s_dev[s].type) + "\",\"min\":" + String(s_dev[s].minLevel) +
+         net::jsonEscape(s_dev[s].node) + "\",\"type\":\"" + typeName(s_dev[s].type) + "\",\"min\":" + String(s_dev[s].minLevel) + ",\"key\":" + String(s_key[s]) +
          (s_dev[s].type == Kasa && s_kip[s].length() ? ",\"at\":\"" + s_kip[s] + "\"" : String("")) + "}";
   }
   return j + "]";
@@ -484,15 +512,52 @@ void set(int slot, int value) {
 }
 
 // ---- the deck's house row ----
-// Slots on deck key i (switches, then the dimmers); returns how many.
+bool isHouseKey(int key) { return key >= 1 && key <= DECK_KEYS && (s_houseKeys >> (key - 1) & 1); }
+uint32_t houseKeys() { return s_houseKeys; }
+void setHouseKeys(uint32_t keys) {
+  keys &= HOUSE_KEYS_ALL;
+  if (keys == s_houseKeys) return;
+  s_houseKeys = keys; prefs.putUInt("hkeys", keys);
+  presets::lookChanged();
+}
+void swapKeys(int a, int b) {
+  if (a < 2 || b < 2 || a > DECK_KEYS || b > DECK_KEYS || a == b) return;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    for (uint8_t &k : s_key) k = k == a ? b : k == b ? a : k;
+    prefs.putBytes("dkeys", s_key, sizeof(s_key));
+  }
+  if (isHouseKey(a) != isHouseKey(b)) setHouseKeys(s_houseKeys ^ (1u << (a - 1) | 1u << (b - 1)));
+}
+String setKeyLights(int key, const String &slots) {
+  if (key < 2 || key > DECK_KEYS) return "That key can't be changed.";
+  uint32_t in = 0;
+  for (int from = 0; from < (int)slots.length();) {
+    int c = slots.indexOf(',', from); if (c < 0) c = slots.length();
+    const int s = slots.substring(from, c).toInt(); from = c + 1;
+    if (s < 0 || s >= LIGHTS || !s_dev[s].type) return "That light isn't in Settings any more.";
+    in |= 1u << s;
+  }
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    for (int s = 0; s < LIGHTS; s++) {
+      if (in >> s & 1) s_key[s] = key;
+      else if (s_key[s] == key) s_key[s] = 0;
+    }
+    prefs.putBytes("dkeys", s_key, sizeof(s_key));
+  }
+  setHouseKeys(s_houseKeys | 1u << (key - 1));
+  presets::lookChanged();
+  logf("deck key %d: %d house light%s", key, __builtin_popcount(in), __builtin_popcount(in) == 1 ? "" : "s");
+  return "";
+}
+
+// Slots on deck key i (0-23), in page order; returns how many.
 static int deckSlots(int i, int out[LIGHTS]) {
   int o[LIGHTS]; const int n = ordered(o);
-  int sw[LIGHTS], ns = 0, dm[LIGHTS], nd = 0;
-  for (int k = 0; k < n; k++) (s_dev[o[k]].type == Dimmer ? dm[nd++] : sw[ns++]) = o[k];
-  const int swKeys = nd ? DECK_KEYS - 1 : DECK_KEYS;
-  if (i >= 0 && i < swKeys) { if (i < ns) { out[0] = sw[i]; return 1; } return 0; }
-  if (i == DECK_KEYS - 1 && nd) { memcpy(out, dm, nd * sizeof(int)); return nd; }
-  return 0;
+  int c = 0;
+  for (int k = 0; k < n; k++) if (s_key[o[k]] == i + 1) out[c++] = o[k];
+  return c;
 }
 
 DeckKey deckKey(int i) {
@@ -501,23 +566,23 @@ DeckKey deckKey(int i) {
   if (!s_on) return k;
   int sl[LIGHTS]; const int n = deckSlots(i, sl);
   if (!n) return k;
-  k.dimmers = s_dev[sl[0]].type == Dimmer;
   strlcpy(k.name, s_dev[sl[0]].name, sizeof(k.name));
-  if (k.dimmers && n > 1) {                         // the words the dimmers' names start with alike
+  if (n > 1) {                                      // the words their names start with alike, else "Track +1"
     size_t len = strlen(k.name);
     for (int j = 1; j < n; j++) {
       size_t c = 0; const char *b = s_dev[sl[j]].name;
-      while (c < len && k.name[c] && k.name[c] == b[c]) c++;
+      while (c < len && k.name[c] == b[c]) c++;
+      if (c < len || (b[c] && b[c] != ' ')) while (c && !(k.name[c] == ' ' && (!b[c] || b[c] == ' '))) c--;   // whole words only
       len = c;
     }
-    while (len && k.name[len - 1] != ' ' && k.name[len] && k.name[len] != ' ') len--;   // whole words only
     while (len && k.name[len - 1] == ' ') len--;
-    if (len) k.name[len] = 0; else strlcpy(k.name, "Dimmers", sizeof(k.name));
+    if (len) k.name[len] = 0; else snprintf(k.name, sizeof(k.name), "%s +%d", s_dev[sl[0]].name, n - 1);
   }
   for (int j = 0; j < n; j++) {
     const Live &l = s_live[sl[j]];
-    k.online |= l.online; k.pinned |= s_pin[sl[j]];
-    if (l.on) { k.on = true; if (k.dimmers) k.level = max(k.level, l.level); }
+    const bool dim = s_dev[sl[j]].type == Dimmer;
+    k.dimmers |= dim; k.online |= l.online; k.pinned |= s_pin[sl[j]];
+    if (l.on) { k.on = true; if (dim) k.level = max<uint8_t>(k.level, max<uint8_t>(l.level, 1)); }
   }
   return k;
 }
@@ -655,7 +720,7 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
   // Parse the list first; nothing changes unless all of it is good.
   Dev nd[LIGHTS]; memset(nd, 0, sizeof(nd));
   bool used[LIGHTS] = {false};
-  struct Row { int slot; uint8_t type; uint8_t minLevel; String node, name; };
+  struct Row { int slot; uint8_t type; uint8_t minLevel; uint8_t key; String node, name; };
   Row rows[LIGHTS]; int count = 0;
   int from = 0;
   while (from < (int)devs.length()) {
@@ -671,6 +736,9 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
     r.type = t == "dimmer" ? Dimmer : t == "switch" ? Switch : t == "kasa" ? Kasa : None;
     r.node = line.substring(b + 1, c); r.node.trim();
     r.minLevel = (uint8_t)constrain(line.substring(c + 1, d).toInt(), 0, 128);
+    const int kc = line.indexOf(',', c + 1);
+    r.key = kc > 0 && kc < d ? (uint8_t)line.substring(kc + 1, d).toInt() : KEY_NEW;   // Settings sends none; -1 (older backups) = KEY_UNSET
+    if (r.key > DECK_KEYS && r.key != KEY_UNSET) r.key = KEY_NEW;
     r.name = line.substring(d + 1); r.name.trim();
     if (!r.type) return "Pick dimmer or switch for each light.";
     if (r.name.isEmpty() || r.name.length() > LABEL_MAX) return "Light names are 1-" + String(LABEL_MAX) + " characters.";
@@ -710,6 +778,11 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
     for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
   }
   memcpy(s_dev, nd, sizeof(s_dev));
+  for (int i = 0; i < count; i++)                                    // no key sent: a light that was there keeps its own
+    if (rows[i].key != KEY_NEW || fresh[rows[i].slot] || s_key[rows[i].slot] > DECK_KEYS) s_key[rows[i].slot] = rows[i].key;
+  for (int s = 0; s < LIGHTS; s++) if (!nd[s].type) s_key[s] = KEY_NEW;
+  fillKeys();
+  prefs.putBytes("dkeys", s_key, sizeof(s_key));
   prefs.putBytes("devs", s_dev, sizeof(s_dev));
   if (looksChanged) for (int n = 1; n <= presets::COUNT; n++) storeLook(n);
   s_user = u; prefs.putString("user", u);
@@ -944,6 +1017,14 @@ void scaleLook(int n, float f) {
     if (v != l.level[s]) { l.level[s] = v; changed = true; }
   }
   if (changed) storeLook(n);
+}
+
+void forget(int n) {
+  std::lock_guard<std::mutex> lk(mtx);
+  memset(&s_look[n - 1], 0, sizeof(Look));
+  char key[4]; snprintf(key, sizeof(key), "p%d", n);
+  if (prefs.isKey(key)) prefs.remove(key);
+  if (s_undoN == n) s_undoN = 0;
 }
 
 bool allLeave(int n) {

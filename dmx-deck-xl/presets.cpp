@@ -534,6 +534,38 @@ bool blank(int n) {
   for (uint16_t l : s_preset[n - 1].level) if (l) return false;
   return house::allLeave(n);
 }
+bool unused(int n) {
+  if (n < 2 || n > COUNT) return false;
+  Preset d; defaults(n, d);
+  for (uint16_t l : s_preset[n - 1].level) if (l) return false;
+  return !strcmp(d.name, s_preset[n - 1].name) && house::allLeave(n);
+}
+String remove(int n) {
+  if (n < 2 || n > COUNT) return "Off can't be deleted.";
+  const String name = s_preset[n - 1].name;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    defaults(n, s_preset[n - 1]);
+    char key[4];
+    for (char c : {'s', 'l'}) { snprintf(key, sizeof(key), "%c%d", c, n); if (prefs.isKey(key)) prefs.remove(key); }
+    storeIn(n, 0);
+    for (int m = 2; m <= COUNT; m++) if (s_in[m] & pbit(n)) storeIn(m, s_in[m] & ~pbit(n));
+    if (s_zones & pbit(n)) { s_zones &= ~pbit(n); prefs.putUInt("zones", s_zones); }
+    house::forget(n);
+    if (s_undoN == n) s_undoN = 0;
+  }
+  // Playing: it's no longer part of that, but the lights stay.
+  s_out &= ~pbit(n); s_trimD[n] = 0;
+  s_lastCombo &= ~pbit(n); if (s_lastPreset == n) s_lastPreset = 1;
+  if (s_combo & pbit(n)) {
+    s_combo &= ~pbit(n); s_manual = true;
+    if (s_active == n) for (s_active = COUNT; s_active > 0 && !(s_combo & pbit(s_active)); s_active--) {}
+  }
+  if (n == s_savedPreset || (s_savedCombo & pbit(n))) rememberPreset(s_active ? s_active : 1, s_combo & (s_combo - 1) ? s_combo : 0);
+  s_version++; s_stageChanges++;
+  logf("preset %d \"%s\" deleted", n, name.c_str());
+  return "";
+}
 void lookChanged() { s_version++; s_stageChanges++; }        // (a hold then saves, not undoes)
 void saveFromStage(int n, const char *where) {
   if (n < 2 || n > COUNT) return;                           // any preset but Off: what's playing goes into it
@@ -856,6 +888,7 @@ bool jsonPart(auth::Role role, int part, String &out) {
   out += ",\"levels\":" + levelsJson(s.level);
   out += ",\"fade\":" + (s.fadeDs == FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
   out += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(isZone(n) ? "true" : "false");
+  if (unused(n)) out += ",\"free\":true";
   out += ",\"edit\":" + String(canEdit(n, role) ? "true" : "false") + ",\"house\":" + house::lookJson(n) +
          (n == 1 && role == auth::Role::Admin && house::any() ? ",\"hedit\":true" : "") + "}";
   return true;
