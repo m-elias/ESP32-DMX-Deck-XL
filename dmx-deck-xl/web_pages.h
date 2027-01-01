@@ -390,6 +390,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <input type="number" id="corner" min="0" max="20" step="2" inputmode="numeric">
       <p class="hint">Draws coloured keys as a rounded tile so the colour follows the rounded keycap. 0 = square. Default 10.</p>
     </div>
+    <div class="status-item"><span>Suggest preset names</span>
+      <label class="toggle-switch"><input type="checkbox" id="sugNames" onchange="setSugNames()"><span class="toggle-slider"></span></label></div>
+    <p class="hint">After a save on the deck, the key offers a name made from the lights that are on. Tap it within 3 seconds to use it; otherwise the old name stays. Also shows the Suggest button when you edit a key.</p>
     <div class="form-group">
       <label>Key colours</label>
       <div id="colRows"></div>
@@ -567,7 +570,7 @@ function saveMax(){
     }catch(e){ $('maxNote').textContent='Not saved: no answer from the device.'; }
   },700);
 }
-async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; showCols(d); }catch(e){} }
+async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; $('sugNames').checked=d.names; showCols(d); }catch(e){} }
 // Key colours: shown on the deck while choosing (one request at a time, then the newest), saved when done.
 let colDefs=[], colBusy=false, colNext=null;
 function showCols(d){
@@ -594,6 +597,12 @@ async function postCols(d,live){
     if(!live&&!colNext){ showCols(a); $('deckNote').textContent='Saved.'; setTimeout(()=>$('deckNote').textContent='',2500); }
   }catch(e){ $('deckNote').textContent='Not saved: no answer from the device.'; }
   colBusy=false; if(colNext){ const n=colNext; colNext=null; postCols(n.d,n.live); }
+}
+async function setSugNames(){
+  const c=$('sugNames'), on=c.checked;
+  try{ const r=await fetch('/api/settings/deck',{method:'POST',body:new URLSearchParams({names:on?'1':'0'})}); if(!r.ok) throw 0;
+    c.checked=(await r.json()).names; $('deckNote').textContent='Saved.'; setTimeout(()=>$('deckNote').textContent='',2500);
+  }catch(e){ c.checked=!on; $('deckNote').textContent='Not saved: no answer from the device.'; }
 }
 let deckT=null;
 function saveDeck(){
@@ -676,7 +685,8 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
           <div class="key" id="keyPrev"></div>
           <div class="form-group" style="flex:1">
             <label for="name">Name (shown on the deck key)</label>
-            <input type="text" id="name" maxlength="24" autocomplete="off">
+            <div style="display:flex;flex-wrap:wrap;gap:8px"><input type="text" id="name" maxlength="24" autocomplete="off" style="flex:1 1 200px;min-width:0">
+              <button class="touch-button secondary" id="sugBtn" onclick="suggestName()" title="A name from the lights that are on" style="margin:0">Suggest</button></div>
           </div>
         </div>
         <div class="form-group">
@@ -776,7 +786,7 @@ function face(i,k){
   const f=data.faces&&data.faces[i];
   if(!f) return {html:esc(OTHER[k]||''),style:''};
   const lines=f[0].replace(/ -(\n|$)/,' −$1').replace(/ \+(\n|$)/,' +$1').replace(/^Lights >$/,'Lights ▸').replace(/^< Presets$/,'◂ Presets').split('\n');
-  return {html:esc(lines[0])+(lines.length>1?'<small>'+lines.slice(1).map(esc).join(' ')+'</small>':''),
+  return {html:esc(lines[0]).replace(/\+(?=\S)/g,'+<wbr>')+(lines.length>1?'<small>'+lines.slice(1).map(esc).join(' ')+'</small>':''),
           style:`background:${f[1]};color:${f[2]};border-color:${f[1]=='#000000'?'#2a2f36':f[1]}`};
 }
 // Update only the keys that changed, in place. Rebuilding the grid (or swapping
@@ -1074,7 +1084,7 @@ function loadPreset(n,t){
   const s=data.presets[n-1], fresh=!!s.free&&keyOf(n)<0, name=fresh?newName(t):s.name;
   Object.assign(ed,{n,fresh,hkeep:null,orig:{name,fade:s.fade==null?'':String(s.fade),op:s.op,zone:fresh?t=='z':!!s.zone,levels:s.levels.slice(),house:JSON.stringify(s.house||[])},
       vals:s.levels.slice(),house:(s.house||[]).map(x=>x.slice())});
-  $('name').value=name; $('fadeT').value=ed.orig.fade;
+  $('name').value=name; $('sugBtn').style.display=data.names&&n>1?'':'none'; $('fadeT').value=ed.orig.fade;
   $('fadeHint').textContent='Blank = default ('+data.settings.fade.toFixed(1)+' s).';
   $('fadeT').placeholder=data.settings.fade.toFixed(1);
   $('opRow').style.display=data.role=='admin'?'':'none'; $('opEdit').checked=s.op;
@@ -1111,6 +1121,12 @@ function checkDirty(){ const d=isDirty(); $('dirty').style.display=d?'':'none'; 
 function updateKey(){ $('keyPrev').textContent=$('name').value||' '; }
 $('name').oninput=()=>{ updateKey(); checkDirty(); };
 $('fadeT').oninput=checkDirty;
+async function suggestName(){
+  const e=ed, r=await post('/api/presets/suggest',{n:ed.n,levels:ed.vals.join(','),house:ed.house.map(x=>x[0]+':'+x[1]).join(',')});
+  const t=await r.text(); if(ed!==e) return;
+  if(!r.ok||!t){ note(r.ok?'No name to suggest: no lights are on in it.':t); return; }
+  $('name').value=t; updateKey(); checkDirty();
+}
 function setLevels(lv){ ed.vals=lv.slice(); fillFaders(); checkDirty(); if($('prev').checked) sendLevels(lv); }
 function sendLevels(lv){ lv.forEach((v,i)=>pending[data.settings.first+i]=Math.min(v,255)); }
 function capture(){ setLevels(data.raw||data.stage); note('Copied the levels on stage now (brightness included).'); }

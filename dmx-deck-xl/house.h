@@ -14,6 +14,7 @@
 // loop(), and a light that isn't connected is simply shown as offline.
 #pragma once
 #include <Arduino.h>
+#include "autoname.h"
 
 namespace house {
 
@@ -71,6 +72,8 @@ void    deckTap(int i);                  // any on -> all off, else all on
 void    deckPin(int i);                  // key held: presets leave its light(s) alone, or set them again
 void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
 bool    unpinnedOn();                    // a light that isn't pinned is on
+std::vector<autoname::Item> nameLights(int n, bool fresh, uint32_t scenes);   // for presets::suggestStage
+std::vector<autoname::Item> nameLights(const String &csv);                    // and presets::suggest
 bool    anyOn();                         // any house light on
 void    nowOff();                        // everything is off and Off is playing: no preset sets these now
 void    allOff();                        // every house light off
@@ -106,7 +109,7 @@ void   captureInto(int n, int pct, bool fresh);      // web save: the house ligh
 void   bake(int n, int pct, bool fresh);             // preset n saved from the stage at master pct
 void   forget(int n);                    // preset n is deleted
 bool   allLeave(int n);                  // preset n sets no house light
-// Deck: a scene's key held and a house light's key tapped: Leave <-> as it is now (pct: the
+// Deck: a scene's key held and a house light's key tapped: Leave <-> as it is now (Off: Leave <-> off; pct: the
 // master baked in, 100 with a grand master). lookKey: what the scene does with that key's lights.
 void   deckLook(int n, int i, int pct);
 struct LookKey { char name[LABEL_MAX + 5]; uint8_t mode; uint8_t level; };

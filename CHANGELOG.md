@@ -50,6 +50,11 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   30 presets (was 17). The layout is in backups; without one, today's layout is used.
 - Settings > House lights: a Demo switch per light. It then acts as a connected light and nothing is sent to
   the real one; its address can be left empty until Demo is off.
+- Name suggestions: after a save on the deck, the key offers a name made from what's on ("Sermon+Choir",
+  "Zones 1-5", "Center+Brick Wall") for 3 seconds. A tap takes it; another key, or no tap, keeps the old name.
+  Edit a key has a Suggest button. Settings > Stream Deck turns both off.
+- The Off key plays when it's let go. Hold it and tap a house light to switch that light between Off and
+  Leave in Off. A house light you add starts as Off in Off (Leave in every other preset).
 - Edit a key: a new scene or zone is called "New scene" or "New zone" until you name it (was "Preset 25").
 - Fix: a tap on a zone that was the only thing playing didn't turn it off. That, and Zones off, now leave the
   house lights as they are.

@@ -51,11 +51,21 @@ static std::atomic<int>  s_trimKey{-1};             // held preset key being tri
 // A scene's key held: the house keys show what that scene does with each light, and a tap changes it.
 static std::atomic<int>  s_sceneKey{-1};
 static std::atomic<uint32_t> s_sceneAt{0};
+static std::atomic<int>  s_offKey{-1};              // Off's key, held: it plays when let go, unless the hold set a house light
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
 static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key went down
 static std::atomic<int>  s_savedKey{-1};
 static std::atomic<uint32_t> s_savedAt{0};
 static std::atomic<int>  s_undoneKey{-1};
+// After a save, the key offers a name made from what's on ("Rename?" and the name in turn) for
+// RENAME_MS from when it's let go: a tap takes it; another key, or no tap, keeps the old name.
+static constexpr uint32_t RENAME_MS = 3000, SAVED_MS = 1000;   // SAVED_MS: "Saved" first
+static std::atomic<bool> s_suggest{true};
+static std::atomic<int>  s_renKey{-1};              // the key offering it
+static std::atomic<uint32_t> s_renAt{0};            // millis() it starts (0 = the key is still held)
+static std::atomic<bool> s_renTap{false};           // that key is down again
+static int  s_renPreset = 0;                        // (deck task only)
+static char s_renName[presets::PRESET_NAME_MAX + 1] = "";   // written while s_renKey is -1
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
 
@@ -107,11 +117,14 @@ static void loadBrightness() {
   s_resetAllowed = prefs.getBool("rstok", false);
   s_locked = prefs.getBool("lock", false);
   keys::setCorner(prefs.getInt("corner", 10));
+  s_suggest = prefs.getBool("names", true);
   loadColours();
   loadMap();
 }
 
 int  keyCorner() { return keys::corner(); }
+bool suggestNames() { return s_suggest; }
+void setSuggestNames(bool on) { s_suggest = on; prefs.putBool("names", on); }
 void setKeyCorner(int px) { keys::setCorner(px); prefs.putInt("corner", keys::corner()); s_redrawAll = true; }
 
 int  page() { return s_page; }
@@ -287,6 +300,13 @@ Face faceFor(int k, bool web) {
     }
     // Saved / undone: flash 3 times, then the word for a moment.
     const bool justSaved = s_savedKey == k, justUndone = s_undoneKey == k;
+    const uint32_t ra = s_renAt;
+    if (!web && s_renKey == k && ra && (int32_t)(millis() - ra) >= 0) {
+      const bool ask = (millis() - ra) % 1500 < 600;
+      strlcpy(f.text, ask ? "Rename?" : s_renName, sizeof(f.text));
+      f.bg = ask ? 0x1F6FB5 : 0xFFFFFF; f.fg = ask ? 0xFFFFFF : 0x000000;
+      return f;
+    }
     if ((justSaved || justUndone) && millis() - s_savedAt < 1500) {
       const uint32_t t = millis() - s_savedAt;
       const bool flash = t < 600 && (t / 100) % 2 == 0;
@@ -763,7 +783,7 @@ static String reportString(const uint8_t *p, int len) {
 }
 
 static void closeDevice() {
-  s_ready = false;
+  s_ready = false; s_offKey = -1;
   if (!s_dev) return;
   for (uint8_t ep : { s_epIn, s_epOut }) {
     if (!ep) continue;
@@ -900,12 +920,14 @@ static void onKey(int k) {
   s_presses++; s_lastKey = k;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const Role r = roleOf(k);
+  if (s_renKey >= 0) { if (s_renKey == k && s_renAt) s_renTap = true; else s_renKey = -1; }   // another key: the old name stays
   if (s_locked && !(r == R_DECK_DOWN || r == R_DECK_UP || r == R_STATUS || r == R_PAGE || r == R_LOCK)) return;   // locked
   if (r == R_PRESET) {
     const int n = presetForKey(k);
     // Another preset key held down (not Off): it works as Shift, and this one is
     // added to what's playing, or taken out if it's in. The held key then neither
     // saves nor recalls when let go.
+    if (s_offKey >= 0 && n >= 2) { s_offKey = -1; s_sceneKey = -1; presets::recall(1); }   // Off held, another one pressed: Off first
     if (!con && n >= 2) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
@@ -918,18 +940,19 @@ static void onKey(int k) {
     }
     // Any preset but Off: wait for release. A tap plays a scene alone, or adds a zone
     // to what's playing (takes it out if it's in); held 3 s saves what's playing into
-    // it; let go in between = nothing. Off plays at once.
+    // it; let go in between = nothing. Off plays when let go, however long it was held.
     if (!con && n >= 2) {
       if (!presets::isZone(n)) { s_sceneAt = millis(); s_sceneKey = k; }
       s_presetHoldKey = k; return;
     }
-    presets::recall(n);                                             // ignored while the console is in control
+    if (!con && n == 1) { s_sceneAt = millis(); s_sceneKey = k; s_offKey = k; }   // plays when let go; held: what Off does with each house light
   }
   else if (r == R_CHANNEL) channelTap(k);
   else if (const int sk = s_sceneKey; r == R_HOUSE && !con && sk >= 0 && (s_keysDown & (1u << sk))) {
-    // A scene's key held: Leave <-> as the light is now, in that scene only. Its key then
+    // A scene's key held: Leave <-> as the light is now (Off's key: Leave <-> off), in that scene only. Its key then
     // neither saves nor plays; the lights themselves don't change.
     if (s_presetHoldKey == sk) { s_presetHoldKey = -1; s_presetHolding = false; }
+    if (s_offKey == sk) s_offKey = -1;
     s_sceneAt = millis() - HOLD_SHOW_MS;                       // show it at once
     house::deckLook(presetForKey(sk), k, presets::grandMaster() ? 100 : presets::master());
     presets::lookChanged();
@@ -1055,8 +1078,16 @@ static void deckTask(void *) {
       s_presetHolding = down && held >= HOLD_SHOW_MS;
       if (down && held >= SAVE_HOLD_MS) {
         if (dmx::mode() != dmx::Mode::Console && !s_locked) {
-          if (presets::undoByHold(presetForKey(hk))) { s_undoneKey = hk; s_savedKey = -1; }
-          else { presets::saveFromStage(presetForKey(hk), "on the deck"); s_undoneKey = -1; s_savedKey = hk; }
+          const int n = presetForKey(hk);
+          s_renKey = -1; s_renTap = false;
+          if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; }
+          else {
+            const String nm = s_suggest ? presets::suggestStage(n) : String();   // (after the save only n is playing)
+            presets::saveFromStage(n, "on the deck"); s_undoneKey = -1; s_savedKey = hk;
+            if (nm.length() && nm != presets::get(n).name) {
+              strlcpy(s_renName, nm.c_str(), sizeof(s_renName)); s_renPreset = n; s_renAt = 0; s_renKey = hk;
+            }
+          }
           s_savedAt = millis();
         }
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
@@ -1066,11 +1097,19 @@ static void deckTask(void *) {
         // undo stays available.
         if (held < 400) {
           const int n = presetForKey(hk);
-          if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);
+          if (s_renTap && s_renKey == hk) { if (n == s_renPreset) presets::rename(n, s_renName); }   // takes the name, plays nothing
+          else if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);
         }
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
+    if (const int ok = s_offKey; ok >= 0 && !(s_keysDown & (1u << ok))) { s_offKey = -1; if (!s_locked) presets::recall(1); }
+    if (const int rk = s_renKey; rk >= 0) {
+      const bool down = s_keysDown & (1u << rk);
+      if (!s_renAt) { if (!down) { const uint32_t a = s_savedAt + SAVED_MS, now = millis(); s_renAt = ((int32_t)(now - a) > 0 ? now : a) | 1; } }
+      else if (s_renTap) { if (!down) { s_renKey = -1; s_renTap = false; } }          // taken, or held and let go
+      else if ((int32_t)(millis() - s_renAt) >= (int32_t)RENAME_MS) s_renKey = -1;
+    }
     { const int sk = s_sceneKey; if (sk >= 0 && !(s_keysDown & (1u << sk))) s_sceneKey = -1; }
     { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
 

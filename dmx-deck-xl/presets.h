@@ -45,6 +45,11 @@ bool canEdit(int n, auth::Role role);
 // zone: 1 = zone, 0 = scene, -1 = unchanged (admin only, like operatorEdit).
 String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
             int operatorEdit, auth::Role role, int zone = -1);
+// Names made from what's on (autoname.h), "" = none to offer. suggestStage: for saving the stage into
+// preset n, asked before the save. suggest: for levels and house lights as the web page has them.
+String   suggestStage(int n);
+String   suggest(int n, const uint16_t *levels, const String &house);
+void     rename(int n, const String &name);   // only the name; undoing the last save still works, and puts the old one back
 bool     unused(int n);           // blank, with its default name: free for a new one
 String   remove(int n);           // delete it: blank again, out of what's playing (the lights stay as they are)
 bool     isZone(int n);           // preset n is a zone (never Off)

@@ -4,6 +4,7 @@
 #include "dmx.h"
 #include "src/webui/net.h"            // jsonEscape
 #include "house.h"
+#include "autoname.h"
 #include <Preferences.h>
 #include <mutex>
 
@@ -541,6 +542,86 @@ bool unused(int n) {
   for (uint16_t l : s_preset[n - 1].level) if (l) return false;
   return !strcmp(d.name, s_preset[n - 1].name) && house::allLeave(n);
 }
+// ---- a name from what's on ----
+// Not named yet: "Preset 7", "New scene", "New zone" ("New zone 2").
+static bool unnamed(int n) {
+  const char *s = s_preset[n - 1].name;
+  Preset d; defaults(n, d);
+  return !strcmp(s, d.name) || !strncmp(s, "New scene", 9) || !strncmp(s, "New zone", 8);
+}
+// Zones (not n) whose lights are all on in lv, as bits; not one that's all in another of them.
+static uint32_t zonesLit(int n, const uint16_t *lv) {
+  uint32_t z = 0;
+  auto has = [](int a, int i) { return s_preset[a - 1].level[i] > 0; };
+  for (int m = 2; m <= COUNT; m++) {
+    if (m == n || !isZone(m) || unnamed(m)) continue;
+    bool any = false, all = true;
+    for (int i = 0; i < s_count; i++) if (has(m, i)) { any = true; all &= lv[i] > 0; }
+    if (any && all) z |= pbit(m);
+  }
+  const uint32_t lit = z;
+  for (int a = 2; a <= COUNT; a++) for (int b = 2; b <= COUNT && (z & pbit(a)); b++) {
+    if (a == b || !(lit & pbit(b))) continue;
+    bool in = true, same = true;
+    for (int i = 0; i < s_count; i++) { if (has(a, i) && !has(b, i)) in = false; same &= has(a, i) == has(b, i); }
+    if (in && (!same || b < a)) z &= ~pbit(a);
+  }
+  return z;
+}
+static String nameFrom(int n, const autoname::Parts &scenes, uint32_t zones, const uint16_t *lv, const std::vector<autoname::Item> &lights) {
+  std::vector<autoname::Item> v;
+  const bool byLight = scenes.empty() && !zones;           // no scene or zone in it: the lights' own names
+  if (!byLight) { for (int m = 2; m <= COUNT; m++) if (isZone(m) && m != n && !unnamed(m)) v.push_back({s_preset[m - 1].name, (zones & pbit(m)) != 0});
+                  if (n >= 2 && (zones & pbit(n))) v.push_back({s_preset[n - 1].name, true}); }
+  else for (int i = 0; i < s_count; i++) if (s_chName[i].length()) v.push_back({s_chName[i].c_str(), lv[i] > 0});
+  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "light", "lights")
+                          : autoname::make(scenes, v, lights, PRESET_NAME_MAX);
+  if (s.empty()) return "";
+  const std::string base = s;                              // another preset's name already: "Sermon 2"
+  for (int k = 2; k < 100; k++) {
+    bool taken = false;
+    for (int m = 1; m <= COUNT; m++) taken |= m != n && s == s_preset[m - 1].name;
+    if (!taken) break;
+    const std::string no = " " + std::to_string(k);
+    s = autoname::cut(base, PRESET_NAME_MAX - no.size()) + no;
+  }
+  return String(s.c_str());
+}
+String suggestStage(int n) {
+  if (n < 2 || n > COUNT) return "";
+  const uint32_t from = s_combo & ~pbit(1);
+  if (from == pbit(n) && !unnamed(n)) return "";           // saved into itself: it has its name
+  uint16_t lv[CHANNELS] = {0};
+  autoname::Parts scenes; uint32_t zones = 0, named = 0;
+  auto add = [&](const uint16_t *l) { for (int i = 0; i < s_count; i++) lv[i] = max(lv[i], l[i]); };
+  for (int m = 2; m <= COUNT; m++) {
+    if (!(from & pbit(m))) continue;
+    if (unnamed(m)) add(s_preset[m - 1].level);            // no name to use: the zones in it
+    else if (isZone(m)) zones |= pbit(m);
+    else { scenes.push_back(s_preset[m - 1].name); named |= pbit(m); }
+  }
+  if (!from) {                                             // only lights turned on by hand
+    portENTER_CRITICAL(&fmux);
+    for (int i = 0; i < s_count; i++) lv[i] = f_to[i] > 0 ? 255 : 0;
+    portEXIT_CRITICAL(&fmux);
+  }
+  return nameFrom(n, scenes, zones | zonesLit(n, lv), lv, house::nameLights(n, blank(n), named));
+}
+String suggest(int n, const uint16_t *levels, const String &house) {
+  if (n < 2 || n > COUNT) return "";
+  return nameFrom(n, {}, zonesLit(n, levels), levels, house::nameLights(house));
+}
+void rename(int n, const String &name) {
+  if (n < 2 || n > COUNT || !name.length()) return;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    strlcpy(s_preset[n - 1].name, name.c_str(), sizeof(s_preset[n - 1].name));
+    store(n);
+  }
+  s_version++;
+  logf("preset %d named \"%s\" on the deck", n, name.c_str());
+}
+
 String remove(int n) {
   if (n < 2 || n > COUNT) return "Off can't be deleted.";
   const String name = s_preset[n - 1].name;

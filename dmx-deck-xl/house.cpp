@@ -795,13 +795,16 @@ String saveConfig(bool on, const String &user, const String &pass, const String 
     d.type = rows[i].type; d.order = i; d.minLevel = d.type == Dimmer ? rows[i].minLevel : 0;
   }
   // A new address is the same light: its presets stay. A light that's gone,
-  // a new one in its place, or a change of type starts fresh in every preset.
+  // a new one in its place, or a change of type starts fresh in every preset: Off in Off, Leave in the others.
   bool looksChanged = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (nd[s].type == s_dev[s].type && !strcmp(nd[s].node, s_dev[s].node)) continue;
     s_live[s] = Live(); s_real[s] = Live(); s_want[s] = Want(); s_fade[s] = Fade(); s_scaled[s] = false; s_ctrl[s] = false; s_pin[s] = false; s_kip[s] = "";
     if (nd[s].type && nd[s].type == s_dev[s].type && !fresh[s]) continue;
-    for (Look &l : s_look) if (l.mode[s]) { l.mode[s] = Leave; l.level[s] = 0; looksChanged = true; }
+    for (Look &l : s_look) {
+      const uint8_t m = &l == &s_look[0] && nd[s].type ? Off : Leave;
+      if (l.mode[s] != m) { l.mode[s] = m; l.level[s] = 0; looksChanged = true; }
+    }
   }
   memcpy(s_dev, nd, sizeof(s_dev));
   uint32_t dm = 0;
@@ -991,6 +994,36 @@ static bool onNow(int s) { return s_fade[s].active ? s_fade[s].to > 0 : s_want[s
 static bool goesIn(int s, int n, const Look &l, bool fresh) {
   return s_live[s].online && !s_pin[s] && !presets::isZone(n) && (l.mode[s] != Leave || (fresh && (s_ctrl[s] || onNow(s))));
 }
+// For a name: every light in page order; on = it's on and that goes into preset n, and no scene in
+// scenes (bit m = preset m) has it on already.
+std::vector<autoname::Item> nameLights(int n, bool fresh, uint32_t scenes) {
+  std::vector<autoname::Item> v;
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return v;
+  int o[LIGHTS]; const int cnt = ordered(o);
+  for (int k = 0; k < cnt; k++) {
+    const int s = o[k];
+    bool on = onNow(s) && goesIn(s, n, look(n), fresh);
+    for (int m = 2; m <= presets::COUNT && on; m++) if (scenes >> m & 1) on = look(m).mode[s] != On;
+    v.push_back({s_dev[s].name, on});
+  }
+  return v;
+}
+// The same for a list as saveLook takes it.
+std::vector<autoname::Item> nameLights(const String &csv) {
+  bool on[LIGHTS] = {false};
+  int from = 0;
+  for (int s = 0; s < LIGHTS && from < (int)csv.length(); s++) {
+    int c = csv.indexOf(',', from); if (c < 0) c = csv.length();
+    on[s] = csv.substring(from, c).toInt() == On; from = c + 1;
+  }
+  std::vector<autoname::Item> v;
+  std::lock_guard<std::mutex> lk(mtx);
+  int o[LIGHTS]; const int cnt = ordered(o);
+  for (int k = 0; k < cnt; k++) v.push_back({s_dev[o[k]].name, on[o[k]]});
+  return v;
+}
+
 // From the web page ("Save faders to a preset"): the preset only, the stage stays as it is.
 // A light as a preset stores it now.
 static void lookNow(Look &l, int s, int pct) {
@@ -1072,7 +1105,7 @@ bool allLeave(int n) {
 }
 
 void deckLook(int n, int i, int pct) {
-  if (n < 2 || n > presets::COUNT) return;
+  if (n < 1 || n > presets::COUNT) return;
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_on) return;
   int sl[LIGHTS]; const int cnt = deckSlots(i, sl);
@@ -1082,6 +1115,7 @@ void deckLook(int n, int i, int pct) {
   for (int j = 0; j < cnt; j++) {
     const int s = sl[j];
     if (any) { l.mode[s] = Leave; l.level[s] = 0; }
+    else if (n == 1) { l.mode[s] = Off; l.level[s] = 0; }       // Off turns lights off, whatever they are now
     else if (s_live[s].online) lookNow(l, s, pct);             // not connected: how it is isn't known
   }
   if (!memcmp(&l, &s_look[n - 1], sizeof(Look))) return;

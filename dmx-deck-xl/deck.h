@@ -31,6 +31,8 @@ void brightnessStep(int dir);     // +1 / -1 (10 % steps, 10 % to the maximum)
 int  maxBrightness();             // Settings, default 50 %: the brightest Deck + goes
 void setMaxBrightness(int pct);   // lowers the current brightness if it's above
 int  keyCorner();                 // Settings: rounded corners on coloured keys (px, default 10)
+bool suggestNames();              // Settings: offer a name after a save (default on)
+void setSuggestNames(bool on);
 void setKeyCorner(int px);        // redraws every key
 
 // Background colours of keys that aren't lit (Settings), 0xRRGGBB.

@@ -193,8 +193,9 @@ Page 2 (Lights):
 - **Which house lights a scene controls:** hold the scene's key and the house light keys show what
   it does with each: On, Off, a level, or Leave (playing it doesn't touch that light). Tap one
   while holding to switch it between Leave and how the light is now. Only that setting changes, and
-  the hold then doesn't save or play. Tap within 3 s of pressing the scene's key, or it saves. (Off:
-  in the preset editor.)
+  the hold then doesn't save or play. Tap within 3 s of pressing the scene's key, or it saves.
+  For Off, hold the Off key: a tap switches a light between Off and Leave, and Off then doesn't play.
+  A house light you add starts as Off in Off, and as Leave in every other preset.
 - **Pin a house light:** hold its key 2 s (also on the Lights page). It gets a blue frame and a pin,
   and playing a preset, Off included, then leaves that light as it is. Its own key, House off and,
   for dimmers, Lights −/+ still work. Saving a preset doesn't change what it has for a pinned light. Hold
@@ -217,7 +218,7 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
 24 characters.
 
 - **Presets:** a tap plays the preset with its fade when you let go (playing ones are green);
-  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed;
+  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays when you let go, however long it was held;
   its key isn't green while a house light that isn't pinned is on.
   Hold any preset's key (not Off) 3 s to save what's playing into it (brightness, a combination
   and the house lights as they are included: the ones the preset sets, not the ones on Leave;
@@ -225,6 +226,10 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   (with Lights −/+ set to stay, the brightness stays and isn't saved into the preset).
   Within 30 s, with nothing changed on stage, holding it again undoes that save
   ("Hold to undo"); the Lights page has "Undo save" until the next save.
+  After a save, the key offers a name made from what's on ("Rename?", then e.g. "Sermon+Choir",
+  "Zones 1-5" or "Center+Brick Wall") for 3 seconds: a tap takes it, another key or no tap keeps
+  the old name. Undoing the save brings the old name back. Edit a key has a Suggest button that
+  does the same. Settings > Stream Deck > Suggest preset names turns both off.
   While held, the key fills from the bottom (green) towards the save, or drains
   (orange) towards an undo, then flashes three times ("Saved" / "Undone").
   Letting go once the key shows "Hold" cancels: nothing is saved, recalled or undone. Levels are
