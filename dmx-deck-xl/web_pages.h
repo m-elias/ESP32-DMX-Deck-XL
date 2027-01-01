@@ -735,8 +735,10 @@ const hk=k=>!!(data.hkeys>>k&1);                               // key k is for h
 const keyOf=n=>data.kmap.findIndex((m,k)=>m==n&&!hk(k));       // where preset n is, -1 = not on a key
 const keyName=k=>'row '+((k>>3)+1)+', key '+((k&7)+1);
 const lightsOn=k=>(data.hdev||[]).filter(d=>d.key==k+1);
+// A new one goes by this until it's saved, not by its number in the store.
+const newName=t=>t=='z'?'New zone':'New scene';
 function edName(){
-  if(edP()) return data.presets[ed.n-1].name;
+  if(edP()) return ed.fresh?newName(ed.type):data.presets[ed.n-1].name;
   return ed.type=='h'&&ed.lights.length?ed.lights.map(x=>((data.hdev||[]).find(d=>d.s==x)||{}).name||'').join(' + '):ed.type=='h'?'House light key':'Empty key';
 }
 let pending={}, snapshot=null, touched=[];
@@ -941,8 +943,8 @@ function renderType(){
     const opt=(x,t)=>`<option value="${x.n}"${x.n==ed.n?' selected':''}>${t}</option>`;
     const o=data.presets.filter(x=>x.n>1&&(x.n==ed.n||!x.free||keyOf(x.n)>=0)).map(x=>{
       const k=keyOf(x.n);
-      return opt(x,esc(x.name)+(x.zone?' (zone)':'')+(x.n==ed.n?'':k<0?' · not on a key':' · swap with '+keyName(k))); }).join('')+
-      (nw&&nw!=ed.n&&!(cur.free&&keyOf(ed.n)!=ed.k)?`<option value="${nw}">New, empty</option>`:'');
+      return opt(x,x.n==ed.n?esc(edName())+(x.zone&&!ed.fresh?' (zone)':''):esc(x.name)+(x.zone?' (zone)':'')+(k<0?' · not on a key':' · swap with '+keyName(k))); }).join('')+
+      (nw&&nw!=ed.n&&!(cur.free&&keyOf(ed.n)!=ed.k)?`<option value="${nw}">${newName(ed.type)}</option>`:'');
     if($('onKey').innerHTML!==o) $('onKey').innerHTML=o;
     $('onKey').value=ed.n;
   }
@@ -960,7 +962,11 @@ function setType(t){
     if(!ed.n){                       // the one that was on this key before, else a new one
       const o=data.presets[data.kmap[ed.k]-1], n=o&&(o.free||o.zone==(t=='z'))?o.n:freePreset();
       if(!n){ note('All '+data.presets.length+' scenes and zones are in use. Delete one first.'); return; }
-      loadPreset(n);
+      loadPreset(n,t);
+    }
+    if(ed.fresh){
+      if($('name').value==newName(ed.type)){ $('name').value=newName(t); updateKey(); }
+      ed.orig.name=newName(t); ed.orig.zone=t=='z';
     }
     const was=isZ(); ed.type=t;
     if(was!=isZ()||(isZ()&&ed.house.some(x=>x[0]))) zoneSet();
@@ -972,7 +978,7 @@ function previewOff(){ if($('prev').checked){ $('prev').checked=false; setPrevie
 function pickOnKey(){
   const n=+$('onKey').value; if(!n||n==ed.n) return;
   if(presetDirty()&&!confirm('Discard your unsaved changes to "'+edName()+'"?')){ $('onKey').value=ed.n; return; }
-  const t=ed.type; loadPreset(n); ed.type=data.presets[n-1].free?t:data.presets[n-1].zone?'z':'s';
+  const t=ed.type; loadPreset(n,t); ed.type=data.presets[n-1].free?t:data.presets[n-1].zone?'z':'s';
   if($('prev').checked){ sendLevels(ed.vals); hPreview(); }
   render(); fillFaders();
 }
@@ -1064,11 +1070,11 @@ function openKey(k,n,quiet){
   if(mode=='edit') fillFaders();
 }
 // Preset n into the editor's fields.
-function loadPreset(n){
-  const s=data.presets[n-1];
-  Object.assign(ed,{n,hkeep:null,orig:{name:s.name,fade:s.fade==null?'':String(s.fade),op:s.op,zone:!!s.zone,levels:s.levels.slice(),house:JSON.stringify(s.house||[])},
+function loadPreset(n,t){
+  const s=data.presets[n-1], fresh=!!s.free&&keyOf(n)<0, name=fresh?newName(t):s.name;
+  Object.assign(ed,{n,fresh,hkeep:null,orig:{name,fade:s.fade==null?'':String(s.fade),op:s.op,zone:fresh?t=='z':!!s.zone,levels:s.levels.slice(),house:JSON.stringify(s.house||[])},
       vals:s.levels.slice(),house:(s.house||[]).map(x=>x.slice())});
-  $('name').value=s.name; $('fadeT').value=ed.orig.fade;
+  $('name').value=name; $('fadeT').value=ed.orig.fade;
   $('fadeHint').textContent='Blank = default ('+data.settings.fade.toFixed(1)+' s).';
   $('fadeT').placeholder=data.settings.fade.toFixed(1);
   $('opRow').style.display=data.role=='admin'?'':'none'; $('opEdit').checked=s.op;

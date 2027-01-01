@@ -452,7 +452,8 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs, bool 
 }
 
 // Add n to what's playing, or take it out if it's in (deck: hold a lit key and tap
-// others; web: long-press). Off always plays alone; taking out the last one does nothing.
+// others; web: long-press). Off always plays alone; taking out the last zone is Off for the stage
+// (the last scene: nothing).
 void toggle(int n) {
   if (n < 1 || n > COUNT) return;
   if (n == 1) { recall(1); return; }
@@ -466,7 +467,7 @@ void toggle(int n) {
     return;
   }
   const uint32_t m = base ^ pbit(n);
-  if (!m) return;
+  if (!m) { if (isZone(n)) recallMask(pbit(1), 1, false, -1, false); return; }   // the only zone: Off, house lights as they are
   if (m & pbit(n)) recallMask(m, n, true, -1, !isZone(n));      // added: it leads
   else {                                                      // taken out: lead is another one
     int lead = s_active;
@@ -506,7 +507,7 @@ void zonesOff() {
   const uint32_t m = s_combo & ~s_zones;
   if (!anyZonePlaying()) return;
   s_out |= zonesIn(m);                                        // also the ones in the scene
-  if (!(m & ~pbit(1))) { recall(1); return; }                 // only zones were playing: Off
+  if (!(m & ~pbit(1))) { recallMask(pbit(1), 1, false, -1, false); return; }   // only zones were playing: Off, house lights as they are
   int lead = s_active;
   if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
   recallMask(m, lead, true, -1, false);

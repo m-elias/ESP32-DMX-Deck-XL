@@ -50,6 +50,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   30 presets (was 17). The layout is in backups; without one, today's layout is used.
 - Settings > House lights: a Demo switch per light. It then acts as a connected light and nothing is sent to
   the real one; its address can be left empty until Demo is off.
+- Edit a key: a new scene or zone is called "New scene" or "New zone" until you name it (was "Preset 25").
+- Fix: a tap on a zone that was the only thing playing didn't turn it off. That, and Zones off, now leave the
+  house lights as they are.
 - Lights page: scene and zone keys keep their own colours while editing.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and

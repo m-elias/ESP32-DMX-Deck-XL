@@ -203,7 +203,7 @@ Page 2 (Lights):
   page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
   to let in someone waiting to sign in (it flashes **Auth sign-in**).
 - **Zones off** (page 1): takes every zone out of what's playing and keeps the
-  scene (only zones playing: Off). **House off** (page 1): every house light off, pinned ones too. When these
+  scene (only zones playing: the stage goes off; house lights stay as they are). **House off** (page 1): every house light off, pinned ones too. When these
   (or turning lights off one by one) leave everything off, the scene's key goes out and Off turns green.
 - **Revert** (page 2): drops the changes made by hand (single lights, faders) and
   goes back to what the playing presets set. **Undo save** (page 2): undoes the
