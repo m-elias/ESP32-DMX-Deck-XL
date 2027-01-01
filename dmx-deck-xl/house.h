@@ -31,10 +31,12 @@ struct Dev {
   uint8_t order;                        // position on the page
   uint8_t minLevel;                     // dimmers: level (0-255) the fader's 1 % maps to (lowest steady glow)
 };
-// What a preset does to each light (by slot).
+// What a preset does to each light (by slot). Levels can go past full, as the stage's do: with a
+// grand master at 50 %, a dimmer at 80 % is stored as 160 %, so it comes back at 80 %.
+constexpr int LOOK_MAX = 1020;
 struct Look {
   uint8_t mode[LIGHTS];                    // Mode
-  uint8_t level[LIGHTS];                   // dimmers, when On: 1-255
+  uint16_t level[LIGHTS];                  // dimmers, when On: 1-LOOK_MAX (255 = full)
 };
 
 void begin();                           // after net::begin()
@@ -104,7 +106,7 @@ void   keepAll();                        // only zones changed: the lights stay 
 void   masterAfterRecall(int pct, uint16_t fadeDs);      // the grand master, on the lights a recall just set
 void   master(int pct);                  // Lights −/+ moved the master
 void   activate(int n);                  // preset n is on stage without a recall (saved while previewed)
-void   scaleLook(int n, float f);        // preset n's dimmer levels times f (capped at full)
+void   scaleLook(int n, float f);        // preset n's dimmer levels times f (past full too, to LOOK_MAX)
 void   captureInto(int n, int pct, bool fresh);      // web save: the house lights as they are now into preset n; the stage stays
 void   bake(int n, int pct, bool fresh);             // preset n saved from the stage at master pct
 void   forget(int n);                    // preset n is deleted
@@ -112,7 +114,7 @@ bool   allLeave(int n);                  // preset n sets no house light
 // Deck: a scene's key held and a house light's key tapped: Leave <-> as it is now (Off: Leave <-> off; pct: the
 // master baked in, 100 with a grand master). lookKey: what the scene does with that key's lights.
 void   deckLook(int n, int i, int pct);
-struct LookKey { char name[LABEL_MAX + 5]; uint8_t mode; uint8_t level; };
+struct LookKey { char name[LABEL_MAX + 5]; uint8_t mode; uint16_t level; };
 LookKey lookKey(int n, int i);
 void   keepForUndo(int n);
 void   undo(int n);

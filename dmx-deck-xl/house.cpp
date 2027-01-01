@@ -59,7 +59,7 @@ static float   s_base[LIGHTS];
 static int     s_master = 100;
 // Changed with its key + Lights -/+: the level (at master 100 %) from before that; 0 = not changed.
 static float   s_was[LIGHTS];
-static uint8_t atFull(int level) { return (uint8_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1, 255); }
+static uint16_t atFull(int level) { return (uint16_t)constrain(lroundf(s_master > 0 ? level * 100.0f / s_master : level), 1L, (long)LOOK_MAX); }
 // Pinned (deck: hold the light's key 2 s): recalling a preset, Off included, leaves it as it
 // is, and saving a preset keeps what it has for it. Its own key, "House off", Lights -/+ and the
 // page still work it. Not stored: a restart clears the pins.
@@ -238,16 +238,32 @@ static void fillKeys() {
     for (int f = 1; f <= DECK_KEYS && !key; f++) if (isHouseKey(f) && !taken[f]) { key = f; taken[f] = true; }
   }
 }
+// A look as stored ("p1"..): levels up to full, as before v0.16.0-15, so an older firmware still reads
+// it. Levels past full are in "q1".. too.
+struct LookV1 { uint8_t mode[LIGHTS]; uint8_t level[LIGHTS]; };
 static void loadLooks() {
   memset(s_look, 0, sizeof(s_look));
   for (int n = 1; n <= presets::COUNT; n++) {
     char key[4]; snprintf(key, sizeof(key), "p%d", n);
-    if (prefs.getBytesLength(key) == sizeof(Look)) prefs.getBytes(key, &s_look[n - 1], sizeof(Look));
+    Look &l = s_look[n - 1]; LookV1 o;
+    if (prefs.getBytesLength(key) != sizeof(o) || !prefs.getBytes(key, &o, sizeof(o))) continue;
+    memcpy(l.mode, o.mode, sizeof(l.mode));
+    for (int s = 0; s < LIGHTS; s++) l.level[s] = o.level[s];
+    key[0] = 'q';                                           // the levels past full, if they're still this look's
+    uint16_t q[LIGHTS];
+    if (!prefs.isKey(key) || prefs.getBytesLength(key) != sizeof(q) || !prefs.getBytes(key, q, sizeof(q))) continue;
+    for (int s = 0; s < LIGHTS; s++) if (o.level[s] == 255 && q[s] > 255) l.level[s] = min<uint16_t>(q[s], LOOK_MAX);
   }
 }
 static void storeLook(int n) {
   char key[4]; snprintf(key, sizeof(key), "p%d", n);
-  prefs.putBytes(key, &s_look[n - 1], sizeof(Look));
+  const Look &l = s_look[n - 1]; LookV1 o; bool past = false;
+  memcpy(o.mode, l.mode, sizeof(o.mode));
+  for (int s = 0; s < LIGHTS; s++) { o.level[s] = (uint8_t)min<uint16_t>(l.level[s], 255); past |= l.level[s] > 255; }
+  prefs.putBytes(key, &o, sizeof(o));
+  key[0] = 'q';
+  if (past) prefs.putBytes(key, l.level, sizeof(l.level));
+  else if (prefs.isKey(key)) prefs.remove(key);
 }
 
 static void loopOnce();
@@ -878,7 +894,7 @@ String saveLook(int n, const String &csv) {
     const int m = item.substring(0, colon < 0 ? item.length() : colon).toInt();
     const int lv = colon < 0 ? 0 : item.substring(colon + 1).toInt();
     nl.mode[s] = m == Off ? Off : m == On ? On : Leave;
-    nl.level[s] = (uint8_t)constrain(lv, 0, 255);
+    nl.level[s] = (uint16_t)constrain(lv, 0, LOOK_MAX);
   }
   std::lock_guard<std::mutex> lk(mtx);
   for (int s = 0; s < LIGHTS; s++) {
@@ -1030,7 +1046,7 @@ static void lookNow(Look &l, int s, int pct) {
   const bool on = onNow(s);
   l.mode[s] = on ? On : Off;
   l.level[s] = on && s_dev[s].type == Dimmer
-    ? (uint8_t)constrain(lroundf((s_scaled[s] ? s_base[s] : atFull(s_live[s].level)) * pct / 100.0f), 1, 255) : 0;
+    ? (uint16_t)constrain(lroundf((s_scaled[s] ? s_base[s] : atFull(s_live[s].level)) * pct / 100.0f), 1L, (long)LOOK_MAX) : 0;
 }
 void captureInto(int n, int pct, bool fresh) {
   if (n < 2 || n > presets::COUNT) return;
@@ -1068,7 +1084,7 @@ void bake(int n, int pct, bool fresh) {
       }
     } else if (!s_scaled[s]) continue;
     // pct: the master baked into the preset (100 with a grand master, which stays).
-    const uint8_t v = (uint8_t)constrain(lroundf(s_base[s] * pct / 100.0f), 1, 255);
+    const uint16_t v = (uint16_t)constrain(lroundf(s_base[s] * pct / 100.0f), 1L, (long)LOOK_MAX);
     if (pct != 100) s_base[s] = v;
     if (!s_pin[s] && l.mode[s] == On && l.level[s] != v) { l.level[s] = v; changed = true; }
   }
@@ -1084,7 +1100,7 @@ void scaleLook(int n, float f) {
   bool changed = false;
   for (int s = 0; s < LIGHTS; s++) {
     if (s_dev[s].type != Dimmer || l.mode[s] != On) continue;
-    const uint8_t v = (uint8_t)constrain(lroundf(l.level[s] * f), 1, 255);
+    const uint16_t v = (uint16_t)constrain(lroundf(l.level[s] * f), 1L, (long)LOOK_MAX);
     if (v != l.level[s]) { l.level[s] = v; changed = true; }
   }
   if (changed) storeLook(n);

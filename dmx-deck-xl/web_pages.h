@@ -1260,7 +1260,7 @@ function hPreview(){
       if(h[0]==0) return;                     // Leave: not touched
       const st=hLive(d.s); hSnap[d.s]=st&&st[1]&&st[2]?(d.type=='dimmer'?st[3]:1):0;
     }
-    hPending[d.s]=h[0]==0?hSnap[d.s]:h[0]==1?0:d.type=='dimmer'?(h[1]||255):1;
+    hPending[d.s]=h[0]==0?hSnap[d.s]:h[0]==1?0:d.type=='dimmer'?Math.min(h[1]||255,255):1;
   });
 }
 function hRestore(){ if(hSnap) for(const s in hSnap) hPending[s]=hSnap[s]; hSnap=null; }
