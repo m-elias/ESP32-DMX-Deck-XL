@@ -574,38 +574,106 @@ static String nameFrom(int n, const autoname::Parts &scenes, uint32_t zones, con
   if (!byLight) { for (int m = 2; m <= COUNT; m++) if (isZone(m) && m != n && !unnamed(m)) v.push_back({s_preset[m - 1].name, (zones & pbit(m)) != 0});
                   if (n >= 2 && (zones & pbit(n))) v.push_back({s_preset[n - 1].name, true}); }
   else for (int i = 0; i < s_count; i++) if (s_chName[i].length()) v.push_back({s_chName[i].c_str(), lv[i] > 0});
-  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "light", "lights")
+  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "lights")
                           : autoname::make(scenes, v, lights, PRESET_NAME_MAX);
   if (s.empty()) return "";
   const std::string base = s;                              // another preset's name already: "Sermon 2"
   for (int k = 2; k < 100; k++) {
     bool taken = false;
-    for (int m = 1; m <= COUNT; m++) taken |= m != n && s == s_preset[m - 1].name;
+    for (int m = 1; m <= COUNT; m++) taken |= m != n && isZone(m) == isZone(n) && s == s_preset[m - 1].name;   // (a scene can be called as a zone)
     if (!taken) break;
     const std::string no = " " + std::to_string(k);
     s = autoname::cut(base, PRESET_NAME_MAX - no.size()) + no;
   }
   return String(s.c_str());
 }
+static std::vector<autoname::Item> zoneNames() {
+  std::vector<autoname::Item> v;
+  for (int m = 2; m <= COUNT; m++) if (isZone(m)) v.push_back({s_preset[m - 1].name, false});
+  return v;
+}
+static bool zoneWord(const std::vector<autoname::Item> &zn, const std::string &w) {
+  return autoname::isRun(w) || autoname::counted(w, "zone") || autoname::counted(w, "zones") || autoname::names(zn, w);
+}
+static bool houseWord(const std::vector<autoname::Item> &lights, const std::string &w) {
+  return w == "House" || autoname::counted(w, "House") || autoname::names(lights, w);
+}
+// Scene n's name only says what's in it, as the names made here do ("Choir+2 House", "Sermon 2"): then
+// it's made again from what's on now. Any other name is its own.
+static bool madeName(int n, const std::vector<autoname::Item> &lights) {
+  const std::vector<autoname::Item> zn = zoneNames();
+  std::vector<autoname::Item> ch;
+  for (int i = 0; i < s_count; i++) if (s_chName[i].length()) ch.push_back({s_chName[i].c_str(), false});
+  auto known = [&](const std::string &w) {
+    if (houseWord(lights, w) || zoneWord(zn, w) || autoname::names(ch, w) || autoname::counted(w, "light") || autoname::counted(w, "lights")) return true;
+    for (int m = 2; m <= COUNT; m++) if (m != n && w == s_preset[m - 1].name) return true;
+    return false;
+  };
+  for (const std::string &w : autoname::split(s_preset[n - 1].name)) {
+    if (known(w)) continue;
+    const size_t sp = w.find_last_not_of("0123456789");    // "Sermon 2"
+    if (sp == std::string::npos || sp + 1 == w.size() || w[sp] != ' ' || !known(w.substr(0, sp))) return false;
+  }
+  return true;
+}
+// What's on now: a playing scene goes by its name only while it's as it was saved.
 String suggestStage(int n) {
   if (n < 2 || n > COUNT) return "";
   const uint32_t from = s_combo & ~pbit(1);
-  if (from == pbit(n) && !unnamed(n)) return "";           // saved into itself: it has its name
-  uint16_t lv[CHANNELS] = {0};
-  autoname::Parts scenes; uint32_t zones = 0, named = 0;
-  auto add = [&](const uint16_t *l) { for (int i = 0; i < s_count; i++) lv[i] = max(lv[i], l[i]); };
+  const std::vector<autoname::Item> hl = house::nameLights(String());
+  const bool own = !unnamed(n) && (isZone(n) || !madeName(n, hl));   // n has a name of its own
+  if (from == pbit(n) && own) return "";                   // saved into itself: keep it
+  bool lit[CHANNELS] = {false}, in[CHANNELS] = {false};    // on now; in a scene that goes by its name
+  portENTER_CRITICAL(&fmux);
+  for (int i = 0; i < s_count; i++) lit[i] = f_to[i] >= 0.5f;
+  portEXIT_CRITICAL(&fmux);
+  autoname::Parts scenes; uint32_t zones = 0, named = 0, rest = 0;
   for (int m = 2; m <= COUNT; m++) {
     if (!(from & pbit(m))) continue;
-    if (unnamed(m)) add(s_preset[m - 1].level);            // no name to use: the zones in it
-    else if (isZone(m)) zones |= pbit(m);
-    else { scenes.push_back(s_preset[m - 1].name); named |= pbit(m); }
+    if (isZone(m)) { if (!unnamed(m)) zones |= pbit(m); else rest |= pbit(m); continue; }
+    bool saved = !unnamed(m) && !madeName(m, hl) && house::asSaved(m);
+    for (int i = 0; i < s_count; i++) saved &= lit[i] || !s_preset[m - 1].level[i];
+    if (!saved && !(m == n && own)) { rest |= pbit(m); continue; }
+    scenes.push_back(s_preset[m - 1].name); named |= pbit(m);
+    for (int i = 0; i < s_count; i++) in[i] |= s_preset[m - 1].level[i] > 0;
   }
-  if (!from) {                                             // only lights turned on by hand
-    portENTER_CRITICAL(&fmux);
-    for (int i = 0; i < s_count; i++) lv[i] = f_to[i] > 0 ? 255 : 0;
-    portEXIT_CRITICAL(&fmux);
+  uint16_t lv[CHANNELS] = {0};
+  if (rest || !from) {                                     // the rest by the zones in it
+    bool any = false, all = true;
+    for (int i = 0; i < s_count; i++) {
+      bool mine = !named;
+      for (int m = 2; m <= COUNT; m++) mine |= (rest & pbit(m)) && s_preset[m - 1].level[i];
+      lv[i] = lit[i] && mine ? 255 : 0; any |= lv[i] > 0;
+    }
+    const uint32_t z = zonesLit(n, lv) | zones;
+    bool other[CHANNELS] = {false};                        // on, and in none of those zones
+    for (int i = 0; i < s_count; i++) {
+      bool on = !lv[i];
+      for (int m = 2; m <= COUNT; m++) on |= (z & pbit(m)) && s_preset[m - 1].level[i];
+      all &= on; other[i] = !on;
+    }
+    const std::vector<autoname::Item> zn = zoneNames();
+    if (any && !all) for (int m = 2; m <= COUNT; m++) {    // not only zones: its name after all, but its zones and house lights as they are now
+      if (!(rest & pbit(m)) || isZone(m) || unnamed(m)) continue;
+      bool some = false;
+      for (int i = 0; i < s_count; i++) some |= other[i] && s_preset[m - 1].level[i];
+      const bool made = madeName(m, hl);
+      autoname::Parts keep;
+      if (some) for (const std::string &w : autoname::split(s_preset[m - 1].name)) if (!made || (!houseWord(hl, w) && !zoneWord(zn, w))) keep.push_back(w);
+      if (keep.empty()) continue;
+      scenes.push_back(autoname::join(keep));
+      if (!made) named |= pbit(m);
+      for (int i = 0; i < s_count; i++) in[i] |= s_preset[m - 1].level[i] && (!made || other[i]);
+    }
+    zones = z;
   }
-  return nameFrom(n, scenes, zones | zonesLit(n, lv), lv, house::nameLights(n, blank(n), named));
+  for (int m = 2; m <= COUNT; m++) {                       // a zone that's in such a scene anyway adds nothing
+    if (!(zones & pbit(m)) || scenes.empty()) continue;
+    bool more = false;
+    for (int i = 0; i < s_count; i++) more |= s_preset[m - 1].level[i] && !in[i];
+    if (!more) zones &= ~pbit(m);
+  }
+  return nameFrom(n, scenes, zones, lv, house::nameLights(n, blank(n), named));
 }
 String suggest(int n, const uint16_t *levels, const String &house) {
   if (n < 2 || n > COUNT) return "";

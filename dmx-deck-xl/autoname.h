@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 #include <stdlib.h>
+#include <stdio.h>
+#include <ctype.h>
 #include <string.h>
 
 namespace autoname {
@@ -67,9 +69,27 @@ inline std::string cut(std::string s, size_t max) {
   return s;
 }
 
-// one / many: what the zones are called when they're only counted ("2 zones").
+// A name's parts, and whether one is a count as made below ("2 House", "3 zones") or a run ("Zones 1-5").
+inline Parts split(const std::string &s) {
+  Parts p; size_t from = 0;
+  while (from <= s.size()) { size_t at = s.find('+', from); if (at == std::string::npos) at = s.size(); p.push_back(s.substr(from, at - from)); from = at + 1; }
+  return p;
+}
+inline bool counted(const std::string &s, const char *what) {
+  size_t i = 0; while (i < s.size() && isdigit((uint8_t)s[i])) i++;
+  return i && s.substr(i) == std::string(" ") + what;
+}
+inline bool isRun(const std::string &s) { int a, b, n = 0; return sscanf(s.c_str(), "Zones %d-%d%n", &a, &b, &n) == 2 && n == (int)s.size(); }
+// s names one of these, alone, by its short name or with others ("East").
+inline bool names(const std::vector<Item> &v, const std::string &s) {
+  std::string rest;
+  for (const Item &x : v) if (s == x.name || s == firstWord(x.name) || (zoneNo(x.name, rest) && s == rest)) return true;
+  return false;
+}
+
+// many: what the zones are called when they're only counted ("2 zones").
 inline std::string make(const Parts &scenes, const std::vector<Item> &zones, const std::vector<Item> &lights, size_t max,
-                        const char *one = "zone", const char *many = "zones") {
+                        const char *many = "zones") {
   const int nl = onCount(lights), nz = onCount(zones);
   Parts z = group(zones), h = group(lights);
   if (nl >= 3 && nl == (int)lights.size()) h = {"House"};
@@ -79,9 +99,11 @@ inline std::string make(const Parts &scenes, const std::vector<Item> &zones, con
   };
   std::string s = name(z, h);
   if (s.size() <= max) return s;
-  if (nl && h[0] != "House") { h = {std::to_string(nl) + " House"}; s = name(z, h); }
-  if (s.size() > max && nz) s = name({std::to_string(nz) + " " + (nz == 1 ? one : many)}, h);
-  return cut(s, max);
+  // Too long: the house lights as a count, then the zones too, then no house lights.
+  const Parts hc = nl && h[0] != "House" ? Parts{std::to_string(nl) + " House"} : h;
+  const Parts zc = nz > 1 ? Parts{std::to_string(nz) + " " + many} : z;
+  for (const auto &t : {name(z, hc), name(zc, hc), name(z, {}), name(zc, {})}) if (!t.empty() && t.size() <= max) return t;
+  return cut(name(zc, {}).empty() ? s : name(zc, {}), max);
 }
 
 }  // namespace autoname

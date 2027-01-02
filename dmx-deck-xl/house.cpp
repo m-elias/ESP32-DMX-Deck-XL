@@ -1030,6 +1030,12 @@ std::vector<autoname::Item> nameLights(int n, bool fresh, uint32_t scenes) {
   }
   return v;
 }
+bool asSaved(int n) {
+  std::lock_guard<std::mutex> lk(mtx);
+  if (!s_on) return true;
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && look(n).mode[s] == On && s_live[s].online && !onNow(s)) return false;
+  return true;
+}
 // The same for a list as saveLook takes it.
 std::vector<autoname::Item> nameLights(const String &csv) {
   bool on[LIGHTS] = {false};

@@ -76,6 +76,7 @@ void    deckPin(int i);                  // key held: presets leave its light(s)
 void    deckTrim(int i, int dir, int step);   // key held + Lights -/+: its dimmers only, by step % (dir 0: back to as it was)
 bool    unpinnedOn();                    // a light that isn't pinned is on
 std::vector<autoname::Item> nameLights(int n, bool fresh, uint32_t scenes);   // for presets::suggestStage
+bool    asSaved(int n);                  // every light preset n turns on is still on
 std::vector<autoname::Item> nameLights(const String &csv);                    // and presets::suggest
 bool    anyOn();                         // any house light on
 void    nowOff();                        // everything is off and Off is playing: no preset sets these now
