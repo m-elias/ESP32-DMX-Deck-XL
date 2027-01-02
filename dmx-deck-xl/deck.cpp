@@ -24,6 +24,7 @@
 #include "dmx.h"
 #include "src/webui/auth.h"
 #include "keys.h"
+#include "kbd.h"
 #include "house.h"
 
 namespace deck {
@@ -71,6 +72,11 @@ static std::atomic<bool> s_failDark{false};         // nothing is on; else every
 static std::atomic<int>  s_madeKey{-1};             // the key it was last done on, so undoing it makes the key blank again
 static int  s_madePreset = 0, s_madeWas = 0;        // the new preset; what the key had before (s_map)
 static bool s_madeHouse = false;                    // it was for house lights
+// Naming on the deck: the name key held RENAME_HOLD_MS while it's offering a name opens the keyboard.
+static constexpr uint32_t RENAME_HOLD_MS = 1000;
+static kbd::Board s_kb;                             // (deck task only)
+static_assert(kbd::NAME_MAX_LEN == presets::PRESET_NAME_MAX, "kbd.h: NAME_MAX_LEN");
+static int  s_kbKey = 0, s_kbPreset = 0;            // the key and preset it's naming
 static char s_renName[presets::PRESET_NAME_MAX + 1] = "";   // written while s_renKey is -1
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
@@ -247,6 +253,7 @@ static void saveNew(int k) {
   presets::saveFromStage(n, "on the deck (new)");
   presets::rename(n, nm);
   s_madePreset = n; s_madeWas = was; s_madeHouse = wasHouse; s_madeKey = k; s_savedKey = k;
+  if (s_suggest) { strlcpy(s_renName, nm.c_str(), sizeof(s_renName)); s_renPreset = n; s_renAt = 0; s_renKey = k; }   // it has it already: to hold for the keyboard
 }
 // Preset n's last save was undone: if that save made it, its key is blank again.
 void saveUndone(int n) {
@@ -334,7 +341,31 @@ static void doneFace(Face &f, bool saved) {
   f.bg = flash ? (saved ? 0x2ECC71 : 0xF0B030) : (saved ? 0x1E7A46 : 0xB9770E);
   f.fg = flash ? 0x000000 : 0xFFFFFF;
 }
+// The keyboard, over every key.
+static Face kbFace(int k) {
+  Face f{}; f.bg = 0x26303F; f.fg = 0xFFFFFF;
+  const auto text = [&f](const char *t, uint32_t bg) { strlcpy(f.text, t, sizeof(f.text)); f.bg = bg; };
+  switch (s_kb.keyAt(k)) {
+    case kbd::K_CHAR: f.text[0] = keys::BIG; f.text[1] = s_kb.mainOf(k); f.text[2] = s_kb.altOf(k); f.text[3] = 0; break;
+    case kbd::K_DEL: text("Delete", 0x46566B); break;
+    case kbd::K_CANCEL: text("Cancel", 0x7A231A); break;
+    case kbd::K_MODE: text(s_kb.digits ? "ABC" : "123", 0x46566B); break;
+    case kbd::K_SPACE: text("Space", 0x46566B); break;
+    case kbd::K_PLUS: f.text[0] = keys::BIG; f.text[1] = '+'; f.text[2] = 0; f.bg = 0x46566B; break;
+    case kbd::K_SUGGEST: text("Suggest", 0x1F6FB5); break;
+    case kbd::K_SAVE: text("Save", s_kb.blank() ? 0x1B2A22 : 0x1E7A46); if (s_kb.blank()) f.fg = 0x6F7B74; break;
+    case kbd::K_NAME: {                            // as it will look on its key; orange: no more letters fit
+      text(s_kb.blank() ? "Name?" : s_kb.name, s_col[presets::isZone(s_kbPreset) ? COL_ZONE : COL_SCENE]);
+      if (!s_kb.blank() && s_kb.name[strlen(s_kb.name) - 1] == ' ') strlcat(f.text, "_", sizeof(f.text));
+      if (s_kb.full()) f.bg = 0x8A4500;
+      f.fg = textOn(f.bg); f.pin = false;
+      break;
+    }
+  }
+  return f;
+}
 Face faceFor(int k, bool web) {
+  if (!web && s_kb.open) return kbFace(k);
   Face f{}; f.bg = 0x000000; f.fg = 0xFFFFFF;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const bool lk = s_locked && !web;     // the web page greys these itself, for operators only
@@ -358,7 +389,15 @@ Face faceFor(int k, bool web) {
       f.bg = 0x8A4500; f.fg = 0xFFFFFF;
       return f;
     }
-    if (!web && s_presetHolding && s_presetHoldKey == k) { holdFace(f, presets::undoReady(n)); return f; }
+    if (!web && s_presetHolding && s_presetHoldKey == k) {
+      if (s_renTap && s_renKey == k) {              // on to the keyboard
+        const float p = constrain((float)((int32_t)(millis() - s_holdStart) - (int32_t)HOLD_SHOW_MS) / (RENAME_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
+        strlcpy(f.text, "Hold\nto type", sizeof(f.text));
+        f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x1F6FB5;
+        f.fill = (uint8_t)lroundf(p * 255); f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
+      } else holdFace(f, presets::undoReady(n));
+      return f;
+    }
     // Saved / undone: flash 3 times, then the word for a moment.
     const bool justSaved = s_savedKey == k, justUndone = s_undoneKey == k;
     const uint32_t ra = s_renAt;
@@ -840,7 +879,7 @@ static String reportString(const uint8_t *p, int len) {
 }
 
 static void closeDevice() {
-  s_ready = false; s_offKey = -1;
+  s_ready = false; s_offKey = -1; s_kb.open = false;
   if (!s_dev) return;
   for (uint8_t ep : { s_epIn, s_epOut }) {
     if (!ep) continue;
@@ -973,8 +1012,13 @@ static bool sendKey(int key, const Face &f) {
 }
 
 // ---- the deck task ------------------------------------------------------------
+static void kbDone(kbd::Act a) {
+  if (a != kbd::Act::Save) return;
+  if (!s_locked && presetForKey(s_kbKey) == s_kbPreset) presets::rename(s_kbPreset, s_kb.name);   // (unless it was moved on the web page)
+}
 static void onKey(int k) {
   s_presses++; s_lastKey = k;
+  if (s_kb.open) { kbDone(s_kb.press(k, millis())); return; }
   const bool con = dmx::mode() == dmx::Mode::Console;
   const Role r = roleOf(k);
   if (s_renKey >= 0) { if (s_renKey == k && s_renAt) s_renTap = true; else s_renKey = -1; }   // another key: the old name stays
@@ -1105,7 +1149,8 @@ static void deckTask(void *) {
     static uint32_t comboAt = 0;
     const int lockK = keyOf(s_page, R_LOCK), statusK = keyOf(s_page, R_STATUS);
     const uint32_t COMBO = lockK >= 0 && statusK >= 0 ? (1u << lockK) | (1u << statusK) : 0;
-    if (s_resetAllowed && COMBO && (s_keysDown & COMBO) == COMBO) {
+    if (s_kb.open) { if (s_locked) s_kb.open = false; else kbDone(s_kb.poll(s_keysDown, millis())); }
+    if (s_resetAllowed && !s_kb.open && COMBO && (s_keysDown & COMBO) == COMBO) {
       if (!comboAt) comboAt = millis() < 20000 ? millis() : 1;   // too late after power-up: never
       else if (comboAt != 1 && millis() - comboAt >= 10000) {
         auth::clearPasswords("on the deck (Lock + Status held at power-up)");
@@ -1116,7 +1161,7 @@ static void deckTask(void *) {
     // Lock key held 2 s: lock / unlock (not with Status: that's the reset hold).
     static uint32_t lockAt = 0;
     static bool lockDone = false;
-    const bool lockDown = lockK >= 0 && (s_keysDown & (1u << lockK));              // Lock is on page 1
+    const bool lockDown = !s_kb.open && lockK >= 0 && (s_keysDown & (1u << lockK));              // Lock is on page 1
     const bool statusDown = statusK >= 0 && (s_keysDown & (1u << statusK));
     if (lockDown && !statusDown) {
       if (!lockAt) { lockAt = millis(); lockDone = false; s_lockStart = lockAt; }
@@ -1136,7 +1181,11 @@ static void deckTask(void *) {
       const bool down = s_keysDown & (1u << hk);
       const uint32_t held = millis() - presetAt;
       s_presetHolding = down && held >= HOLD_SHOW_MS;
-      if (down && held >= SAVE_HOLD_MS) {
+      if (down && held >= RENAME_HOLD_MS && s_renTap && s_renKey == hk) {       // the name it offers, held: type one
+        if (!s_locked && presetForKey(hk) == s_renPreset) { s_kbKey = hk; s_kbPreset = s_renPreset; s_kb.begin(s_renName, millis()); }
+        s_renKey = s_sceneKey = -1; s_renTap = false;
+        s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
+      } else if (down && held >= SAVE_HOLD_MS) {
         if (dmx::mode() != dmx::Mode::Console && !s_locked) {
           const int n = presetForKey(hk);
           s_renKey = -1; s_renTap = false; s_failKey = -1;      // (an earlier refusal goes by s_savedAt too)

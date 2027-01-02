@@ -392,7 +392,7 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     </div>
     <div class="status-item"><span>Suggest preset names</span>
       <label class="toggle-switch"><input type="checkbox" id="sugNames" onchange="setSugNames()"><span class="toggle-slider"></span></label></div>
-    <p class="hint">After a save on the deck, the key offers a name made from the lights that are on. Tap it within 3 seconds to use it; otherwise the old name stays. Also shows the Suggest button when you edit a key.</p>
+    <p class="hint">After a save on the deck, the key offers a name made from the lights that are on. Tap it within 3 seconds to use it, or hold it to type a name on the deck; otherwise the old name stays. Also shows the Suggest button when you edit a key.</p>
     <div class="form-group">
       <label>Key colours</label>
       <div id="colRows"></div>

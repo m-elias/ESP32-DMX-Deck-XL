@@ -230,10 +230,13 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   "Zones 1-5" or "Center+Brick Wall") on blue that drains over 3 seconds: a tap takes it, another key or no tap keeps
   the old name. Undoing the save brings the old name back. Edit a key has a Suggest button that
   does the same. Settings > Stream Deck > Suggest preset names turns both off.
+  Holding the blue key for 1 second instead turns all 32 keys into a keyboard to type a name: hold W
+  for Q, O for P and K for J; 123 has digits and punctuation; Suggest puts the offered name back.
+  Save keeps the name. Cancel, 30 s without a press, or locking the deck keeps the old one.
   While held, the key fills from the bottom (green) towards the save, or drains
   (orange) towards an undo, then flashes three times ("Saved" / "Undone").
   A blank key held 3 s saves what's playing there as a new scene, named by what's on (or "New
-  scene"); holding it again within 30 s undoes that and the key is blank again. Nothing is saved
+  scene") and offered on blue the same way; holding it again within 30 s undoes that and the key is blank again. Nothing is saved
   when nothing is on.
   Letting go once the key shows "Hold" cancels: nothing is saved, recalled or undone. Levels are
   stored past full (up to 400 %), so a brightened preset keeps its balance.

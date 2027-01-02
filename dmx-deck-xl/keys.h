@@ -27,6 +27,8 @@ size_t render(const char *text, Look look, uint8_t *out, size_t cap, uint32_t *m
 void   setCorner(int radiusPx);
 int    corner();
 
+// A text that starts with this: the next character big, and the one after it (if any) small in the corner.
+constexpr char BIG = '\x01';
 // pin: a blue frame and a pin in the top right corner (a pinned house light).
 // fill: 0-255 of the key's height filled from the bottom with fillRgb (a hold's progress).
 size_t draw(const char *text, uint32_t bg, uint32_t fg, bool flip,

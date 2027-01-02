@@ -6,6 +6,7 @@
 #include "keys.h"
 #include <Adafruit_GFX.h>
 #include <Fonts/FreeSans12pt7b.h>
+#include <Fonts/FreeSans24pt7b.h>
 #include <JPEGENC.h>
 #include <mutex>
 #include <algorithm>
@@ -133,6 +134,22 @@ size_t draw(const char *text, uint32_t bgRgb, uint32_t fgRgb, bool flip, uint8_t
   s_canvas->setTextColor(fg);
   s_canvas->setTextWrap(false);
 
+  if (text[0] == BIG) {                           // the deck's keyboard: one big character, and a small one top right
+    const char c[2] = { text[1], 0 }, alt[2] = { text[1] ? text[2] : '\0', 0 };
+    int16_t x1, y1; uint16_t w, h;
+    s_canvas->setFont(&FreeSans24pt7b);
+    s_canvas->getTextBounds(c, 0, 0, &x1, &y1, &w, &h);
+    s_canvas->setCursor((SIZE - (int)w) / 2 - x1 - (alt[0] ? 8 : 0), 65);    // on one line, so . and , sit low
+    s_canvas->print(c);
+    if (alt[0]) {
+      s_canvas->setFont(FONT);
+      s_canvas->getTextBounds(alt, 0, 0, &x1, &y1, &w, &h);
+      s_canvas->setTextColor(rgb565(0x7FC4FF));
+      s_canvas->setCursor(SIZE - 12 - (int)w - x1, 12 + ASCENT);
+      s_canvas->print(alt);
+    }
+    text = "";
+  }
   String t(text); t.trim();
   const bool explicitLines = t.indexOf('\n') >= 0;
   String lines[MAX_LINES];

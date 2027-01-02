@@ -55,6 +55,8 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   Edit a key has a Suggest button. Settings > Stream Deck turns both off.
   A name only says what's on: a scene called "Choir+2 House" with its house lights off gives "Choir".
   A scene with everything off gives "All off".
+- Keyboard on the deck: after a save, hold the blue name key for 1 second to type a name on the keys. A new scene
+  saved to a blank key offers its name on blue too. (Undoing a save works once the blue is gone.)
 - A blank key on the deck: hold it 3 s to save what's playing there as a new scene, with a name filled in.
   Undoing that save makes the key blank again, and the lights stay on.
 - Fix: after a save, changing a house light and holding the same key again undid the save. It now saves again.
