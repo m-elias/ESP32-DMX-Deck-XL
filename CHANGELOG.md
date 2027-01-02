@@ -57,6 +57,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   A scene with everything off gives "All off".
 - Keyboard on the deck: after a save, hold the blue name key for 1 second to type a name on the keys. A new scene
   saved to a blank key offers its name on blue too. (Undoing a save works once the blue is gone.)
+- After every save on the deck the key offers a name on blue: the preset's own when there's no new one to suggest.
 - A blank key on the deck: hold it 3 s to save what's playing there as a new scene, with a name filled in.
   Undoing that save makes the key blank again, and the lights stay on.
 - Fix: after a save, changing a house light and holding the same key again undid the save. It now saves again.

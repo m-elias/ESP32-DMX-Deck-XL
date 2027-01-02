@@ -230,6 +230,8 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   "Zones 1-5" or "Center+Brick Wall") on blue that drains over 3 seconds: a tap takes it, another key or no tap keeps
   the old name. Undoing the save brings the old name back. Edit a key has a Suggest button that
   does the same. Settings > Stream Deck > Suggest preset names turns both off.
+  With no new name to offer, it shows the preset's own. So to rename one on the deck: play it, hold
+  its key 3 s to save it as it is, then hold the blue key.
   Holding the blue key for 1 second instead turns all 32 keys into a keyboard to type a name: hold W
   for Q, O for P and K for J; 123 has digits and punctuation; Suggest puts the offered name back.
   Save keeps the name. Cancel, 30 s without a press, or locking the deck keeps the old one.

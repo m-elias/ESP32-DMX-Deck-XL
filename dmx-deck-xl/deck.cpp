@@ -1192,9 +1192,10 @@ static void deckTask(void *) {
           if (emptyKey(hk)) saveNew(hk);
           else if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; saveUndone(n); }
           else {
-            const String nm = s_suggest ? presets::suggestStage(n) : String();   // (after the save only n is playing)
+            String nm = s_suggest ? presets::suggestStage(n) : String();         // (after the save only n is playing)
+            if (s_suggest && !nm.length()) nm = presets::get(n).name;            // no new one: its own, to hold for the keyboard
             presets::saveFromStage(n, "on the deck"); s_undoneKey = -1; s_savedKey = hk;
-            if (nm.length() && nm != presets::get(n).name) {
+            if (nm.length()) {
               strlcpy(s_renName, nm.c_str(), sizeof(s_renName)); s_renPreset = n; s_renAt = 0; s_renKey = hk;
             }
           }
