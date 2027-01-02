@@ -552,6 +552,11 @@ void set(int slot, int value) {
 // ---- the deck's house row ----
 bool isHouseKey(int key) { return key >= 1 && key <= DECK_KEYS && (s_houseKeys >> (key - 1) & 1); }
 uint32_t houseKeys() { return s_houseKeys; }
+bool keyFree(int key) {
+  std::lock_guard<std::mutex> lk(mtx);
+  for (int s = 0; s < LIGHTS; s++) if (s_dev[s].type && s_key[s] == key) return false;
+  return true;
+}
 void setHouseKeys(uint32_t keys) {
   keys &= HOUSE_KEYS_ALL;
   if (keys == s_houseKeys) return;

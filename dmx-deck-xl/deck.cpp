@@ -65,6 +65,12 @@ static std::atomic<int>  s_renKey{-1};              // the key offering it
 static std::atomic<uint32_t> s_renAt{0};            // millis() it starts (0 = the key is still held)
 static std::atomic<bool> s_renTap{false};           // that key is down again
 static int  s_renPreset = 0;                        // (deck task only)
+// A blank key held: what's playing is saved as a new scene, put on that key.
+static std::atomic<int>  s_failKey{-1};             // it couldn't be (at s_savedAt)
+static std::atomic<bool> s_failDark{false};         // nothing is on; else every preset is used
+static std::atomic<int>  s_madeKey{-1};             // the key it was last done on, so undoing it makes the key blank again
+static int  s_madePreset = 0, s_madeWas = 0;        // the new preset; what the key had before (s_map)
+static bool s_madeHouse = false;                    // it was for house lights
 static char s_renName[presets::PRESET_NAME_MAX + 1] = "";   // written while s_renKey is -1
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
@@ -160,6 +166,12 @@ static Role roleOf(int k, int page) {
   return presetForKey(k, page) ? R_PRESET : R_NONE;
 }
 static Role roleOf(int k) { return roleOf(k, s_page); }
+// A key of rows 1-3 with nothing on it.
+static bool emptyKey(int k) {
+  if (k < 1 || k >= 3 * COLS || (s_page && k < 2 * COLS)) return false;
+  const Role r = roleOf(k);
+  return r == R_NONE || (r == R_HOUSE && house::keyFree(k + 1));
+}
 
 // Which preset is on each key of rows 1-3 (0 = none). A key for house lights keeps its preset
 // here, unseen, for when it's changed back. Key 1 is always Off.
@@ -209,6 +221,42 @@ String setKeyPreset(int key, int n) {
   }
   saveMap();
   return "";
+}
+// What's playing into a new scene on blank key k (0-23), named by what's on.
+static void saveNew(int k) {
+  s_savedKey = s_undoneKey = s_failKey = -1;
+  s_failDark = !presets::anyOn();
+  int n = 0;
+  if (!s_failDark) {
+    if (presets::unused(s_map[k])) n = s_map[k];             // its own, from when it was for house lights
+    uint32_t onKeys = 0; for (uint8_t m : s_map) onKeys |= 1u << m;
+    for (int pass = 0; pass < 2 && !n; pass++)               // one that isn't on a key, else behind a house light
+      for (int m = 2; m <= presets::COUNT && !n; m++) {
+        if (!presets::unused(m) || (!pass && (onKeys >> m & 1))) continue;
+        bool shown = false;
+        for (int j = 1; j < MAP_KEYS; j++) shown |= s_map[j] == m && !house::isHouseKey(j + 1);
+        if (!shown) n = m;
+      }
+  }
+  if (!n) { s_failKey = k; return; }
+  const int was = s_map[k]; const bool wasHouse = house::isHouseKey(k + 1);
+  presets::makeScene(n);
+  String nm = s_suggest ? presets::suggestStage(n) : String();
+  if (!nm.length()) nm = presets::newName();
+  setKeyPreset(k + 1, n);                                    // before the save: changing keys ends a pending undo
+  presets::saveFromStage(n, "on the deck (new)");
+  presets::rename(n, nm);
+  s_madePreset = n; s_madeWas = was; s_madeHouse = wasHouse; s_madeKey = k; s_savedKey = k;
+}
+// Preset n's last save was undone: if that save made it, its key is blank again.
+void saveUndone(int n) {
+  const int k = s_madeKey;
+  if (k < 0 || n != s_madePreset) return;
+  s_madeKey = -1;
+  if (!presets::unused(n) || s_map[k] != n) return;
+  s_map[k] = s_madeWas;
+  if (s_madeHouse) house::setHouseKeys(house::houseKeys() | 1u << k);
+  saveMap();
 }
 void presetRemoved(int n) {
   for (int k = 1; k < MAP_KEYS; k++) if (s_map[k] == n) { s_map[k] = 0; saveMap(); }
@@ -268,11 +316,36 @@ static void fmtDs(char *out, size_t n, uint16_t ds) {
   if (ds % 10) snprintf(out, n, "%u.%u s", ds / 10, ds % 10); else snprintf(out, n, "%u s", ds / 10);
 }
 
+// A hold's progress, visible round a finger: saving fills the key from the bottom up (green);
+// undoing a save just made drains it (orange).
+static void holdFace(Face &f, bool un) {
+  const uint32_t held = millis() - s_holdStart;
+  const float p = constrain((float)((int32_t)held - (int32_t)HOLD_SHOW_MS) / (SAVE_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
+  strlcpy(f.text, un ? "Hold\nto undo" : "Hold\nto save", sizeof(f.text));
+  f.bg = 0x26303F; f.fg = 0xFFFFFF;
+  f.fillBg = un ? 0xC77B12 : 0x1E9E56;
+  f.fill = (uint8_t)lroundf((un ? 1.f - p : p) * 255);
+  f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);   // ~16 steps: smooth enough, fewer redraws
+}
+static void doneFace(Face &f, bool saved) {
+  const uint32_t t = millis() - s_savedAt;
+  const bool flash = t < 600 && (t / 100) % 2 == 0;
+  strlcpy(f.text, saved ? "Saved" : "Undone", sizeof(f.text));
+  f.bg = flash ? (saved ? 0x2ECC71 : 0xF0B030) : (saved ? 0x1E7A46 : 0xB9770E);
+  f.fg = flash ? 0x000000 : 0xFFFFFF;
+}
 Face faceFor(int k, bool web) {
   Face f{}; f.bg = 0x000000; f.fg = 0xFFFFFF;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const bool lk = s_locked && !web;     // the web page greys these itself, for operators only
   const Role r = roleOf(k);
+  if (!web && emptyKey(k)) {
+    if (s_presetHolding && s_presetHoldKey == k) holdFace(f, false);
+    else if (millis() - s_savedAt < 1500 && s_undoneKey == k) doneFace(f, false);
+    else if (millis() - s_savedAt < 1500 && s_failKey == k) { strlcpy(f.text, s_failDark ? "Nothing\nis on" : "No room", sizeof(f.text)); f.bg = 0x9C2A1E; }
+    else f.text[0] = 0;
+    return f;
+  }
   if (r == R_NONE) { f.text[0] = 0; return f; }
   if (r == R_PRESET) {
     const int n = presetForKey(k);
@@ -285,19 +358,7 @@ Face faceFor(int k, bool web) {
       f.bg = 0x8A4500; f.fg = 0xFFFFFF;
       return f;
     }
-    if (!web && s_presetHolding && s_presetHoldKey == k) {
-      // The hold's progress, visible round a finger: saving fills the key from
-      // the bottom up (green); undoing a save just made drains it (orange).
-      const bool un = presets::undoReady(n);
-      const uint32_t held = millis() - s_holdStart;
-      const float p = constrain((float)((int32_t)held - (int32_t)HOLD_SHOW_MS) / (SAVE_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
-      strlcpy(f.text, un ? "Hold\nto undo" : "Hold\nto save", sizeof(f.text));
-      f.bg = 0x26303F; f.fg = 0xFFFFFF;
-      f.fillBg = un ? 0xC77B12 : 0x1E9E56;
-      f.fill = (uint8_t)lroundf((un ? 1.f - p : p) * 255);
-      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);   // ~16 steps: smooth enough, fewer redraws
-      return f;
-    }
+    if (!web && s_presetHolding && s_presetHoldKey == k) { holdFace(f, presets::undoReady(n)); return f; }
     // Saved / undone: flash 3 times, then the word for a moment.
     const bool justSaved = s_savedKey == k, justUndone = s_undoneKey == k;
     const uint32_t ra = s_renAt;
@@ -310,14 +371,7 @@ Face faceFor(int k, bool web) {
       f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
       return f;
     }
-    if ((justSaved || justUndone) && millis() - s_savedAt < 1500) {
-      const uint32_t t = millis() - s_savedAt;
-      const bool flash = t < 600 && (t / 100) % 2 == 0;
-      strlcpy(f.text, justSaved ? "Saved" : "Undone", sizeof(f.text));
-      f.bg = flash ? (justSaved ? 0x2ECC71 : 0xF0B030) : (justSaved ? 0x1E7A46 : 0xB9770E);
-      f.fg = flash ? 0x000000 : 0xFFFFFF;
-      return f;
-    }
+    if ((justSaved || justUndone) && millis() - s_savedAt < 1500) { doneFace(f, justSaved); return f; }
     f.bg = s_col[zone ? COL_ZONE : COL_SCENE]; f.fg = textOn(f.bg);
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
@@ -960,6 +1014,9 @@ static void onKey(int k) {
     house::deckLook(presetForKey(sk), k, presets::grandMaster() ? 100 : presets::master());
     presets::lookChanged();
   }
+  else if (emptyKey(k)) {                                      // blank: held 3 s saves what's playing as a new scene here
+    if (!con && !(s_presetHoldKey >= 0 && (s_keysDown & (1u << s_presetHoldKey)))) s_presetHoldKey = k;
+  }
   else if (r == R_HOUSE) {                                     // on/off when let go; held: pin (deck task)
     const int was = s_houseHoldKey;
     if (was >= 0) houseTap(was);                        // two at once: the first one is a tap
@@ -994,7 +1051,7 @@ static void onKey(int k) {
   else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
   else if (r == R_HOUSE_OFF) house::allOff();
   else if (r == R_REVERT) { if (!con) presets::revert(); }
-  else if (r == R_UNDO) { if (!con && presets::undoPreset()) presets::undo(auth::Role::Admin, "on the deck (Undo save)"); }
+  else if (r == R_UNDO) { if (const int n = presets::undoPreset(); !con && n && presets::undo(auth::Role::Admin, "on the deck (Undo save)").isEmpty()) saveUndone(n); }
   // Lock: held 2 s, see the deck task
 }
 
@@ -1083,7 +1140,8 @@ static void deckTask(void *) {
         if (dmx::mode() != dmx::Mode::Console && !s_locked) {
           const int n = presetForKey(hk);
           s_renKey = -1; s_renTap = false;
-          if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; }
+          if (emptyKey(hk)) saveNew(hk);
+          else if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; saveUndone(n); }
           else {
             const String nm = s_suggest ? presets::suggestStage(n) : String();   // (after the save only n is playing)
             presets::saveFromStage(n, "on the deck"); s_undoneKey = -1; s_savedKey = hk;
@@ -1098,7 +1156,7 @@ static void deckTask(void *) {
         // A tap plays it. A hold let go early (the key already showed "Hold")
         // does nothing, so it doesn't count as a change on stage and a pending
         // undo stays available.
-        if (held < 400) {
+        if (held < 400 && !emptyKey(hk)) {
           const int n = presetForKey(hk);
           if (s_renTap && s_renKey == hk) { if (n == s_renPreset) presets::rename(n, s_renName); }   // takes the name, plays nothing
           else if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);

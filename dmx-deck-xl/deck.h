@@ -59,6 +59,7 @@ String setKeyPreset(int key, int n);
 String setKeyMap(const String &csv);     // all 24 (restore)
 String keyMapJson();
 void presetRemoved(int n);        // deleted: its key is empty
+void saveUndone(int n);           // preset n's last save was undone: a key it was made on is blank again
 int  presetForKey(int k);         // the preset on key k on the page shown, 0 = none
 int  presetForKey(int k, int page);
 void channelTap(int i);           // page 2: DMX channel i (0-based) on at full over what's playing, or off

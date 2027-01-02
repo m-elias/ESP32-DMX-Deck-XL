@@ -358,7 +358,9 @@ static void addPresetRoutes() {
   });
   server.on("/api/presets/undo", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (deck::locked() && auth::roleOf(r) != auth::Role::Admin) { r->send(423, "text/plain", "The deck is locked."); return; }
+    const int n = presets::undoPreset();
     const String e = presets::undo(auth::roleOf(r), "on the web");
+    if (e.isEmpty()) deck::saveUndone(n);
     if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, false);
   });
   server.on("/api/house/config", HTTP_GET, [](AsyncWebServerRequest *r) {

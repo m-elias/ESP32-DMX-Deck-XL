@@ -611,6 +611,26 @@ String suggest(int n, const uint16_t *levels, const String &house) {
   if (n < 2 || n > COUNT) return "";
   return nameFrom(n, {}, zonesLit(n, levels), levels, house::nameLights(house));
 }
+void makeScene(int n) {
+  if (n < 2 || n > COUNT || !isZone(n)) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_zones &= ~pbit(n); prefs.putUInt("zones", s_zones);
+}
+String newName() {
+  for (int k = 1;; k++) {
+    const String s = k == 1 ? String("New scene") : "New scene " + String(k);
+    bool taken = false;
+    for (const Preset &p : s_preset) taken |= s == p.name;
+    if (!taken) return s;
+  }
+}
+bool anyOn() {
+  bool on = false;
+  portENTER_CRITICAL(&fmux);
+  for (int i = 0; i < s_count; i++) on |= f_engaged ? f_to[i] >= 0.5f : dmx::get(s_first + i) > 0;
+  portEXIT_CRITICAL(&fmux);
+  return on || house::unpinnedOn();
+}
 void rename(int n, const String &name) {
   if (n < 2 || n > COUNT || !name.length()) return;
   {
@@ -754,8 +774,15 @@ String undo(auth::Role role, const char *where) {
     s_undoN = 0;
   }
   logf("preset %d \"%s\": save undone %s", n, s_preset[n - 1].name, where);
-  // On stage now: show the restored version.
-  if (playing(n) && dmx::mode() != dmx::Mode::Console) recallMask(s_combo, s_active, true);
+  // It was blank before that save: the lights stay as they are. Else, on stage now: show the restored version.
+  if (unused(n)) {
+    if (playing(n)) {
+      s_combo &= ~pbit(n); s_manual = true;
+      if (s_active == n) for (s_active = COUNT; s_active > 0 && !(s_combo & pbit(s_active)); s_active--) {}
+      rememberPreset(s_active ? s_active : 1, s_combo & (s_combo - 1) ? s_combo : 0);
+    }
+  }
+  else if (playing(n) && dmx::mode() != dmx::Mode::Console) recallMask(s_combo, s_active, true);
   s_version++;
   return "";
 }

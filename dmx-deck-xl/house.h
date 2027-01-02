@@ -59,6 +59,7 @@ constexpr uint32_t HOUSE_KEYS_ALL = 0xFFFFFE, HOUSE_KEYS_DEFAULT = 0xFF0000;   /
 bool     isHouseKey(int key);            // key 1-24 is for house lights
 uint32_t houseKeys();
 void     setHouseKeys(uint32_t keys);    // a key that's no longer one keeps its lights for when it's one again
+bool     keyFree(int key);               // no house light is on it
 void     swapKeys(int a, int b);         // the lights and the kind of keys a and b (1-24)
 String   setKeyLights(int key, const String &slots);   // key is for house lights, these ones ("0,3"; they leave their old key)
 struct DeckKey {
