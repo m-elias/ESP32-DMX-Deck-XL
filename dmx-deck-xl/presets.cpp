@@ -543,11 +543,11 @@ bool unused(int n) {
   return !strcmp(d.name, s_preset[n - 1].name) && house::allLeave(n);
 }
 // ---- a name from what's on ----
-// Not named yet: "Preset 7", "New scene", "New zone" ("New zone 2").
+// Not named yet: "Preset 7", "New Scene", "New Zone" ("New Zone 2").
 static bool unnamed(int n) {
   const char *s = s_preset[n - 1].name;
   Preset d; defaults(n, d);
-  return !strcmp(s, d.name) || !strncmp(s, "New scene", 9) || !strncmp(s, "New zone", 8);
+  return !strcmp(s, d.name) || !strncasecmp(s, "New Scene", 9) || !strncasecmp(s, "New Zone", 8);
 }
 // Zones (not n) whose lights are all on in lv, as bits; not one that's all in another of them.
 static uint32_t zonesLit(int n, const uint16_t *lv) {
@@ -574,17 +574,17 @@ static String nameFrom(int n, const autoname::Parts &scenes, uint32_t zones, con
   if (!byLight) { for (int m = 2; m <= COUNT; m++) if (isZone(m) && m != n && !unnamed(m)) v.push_back({s_preset[m - 1].name, (zones & pbit(m)) != 0});
                   if (n >= 2 && (zones & pbit(n))) v.push_back({s_preset[n - 1].name, true}); }
   else for (int i = 0; i < s_count; i++) if (s_chName[i].length()) v.push_back({s_chName[i].c_str(), lv[i] > 0});
-  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "lights")
+  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "Lights")
                           : autoname::make(scenes, v, lights, PRESET_NAME_MAX);
   if (s.empty()) {                                         // a scene with everything off
     for (int i = 0; i < s_count; i++) if (lv[i]) return "";
     if (isZone(n) || autoname::onCount(lights)) return "";
-    s = "All off";
+    s = "All Off";
   }
   const std::string base = s;                              // another preset's name already: "Sermon 2"
   for (int k = 2; k < 100; k++) {
     bool taken = false;
-    for (int m = 1; m <= COUNT; m++) taken |= m != n && isZone(m) == isZone(n) && s == s_preset[m - 1].name;   // (a scene can be called as a zone)
+    for (int m = 1; m <= COUNT; m++) taken |= m != n && isZone(m) == isZone(n) && !strcasecmp(s.c_str(), s_preset[m - 1].name);   // (a scene can be called as a zone)
     if (!taken) break;
     const std::string no = " " + std::to_string(k);
     s = autoname::cut(base, PRESET_NAME_MAX - no.size()) + no;
@@ -597,7 +597,7 @@ static std::vector<autoname::Item> zoneNames() {
   return v;
 }
 static bool zoneWord(const std::vector<autoname::Item> &zn, const std::string &w) {
-  return autoname::isRun(w) || autoname::counted(w, "zone") || autoname::counted(w, "zones") || autoname::names(zn, w);
+  return autoname::isRun(w) || autoname::counted(w, "Zone") || autoname::counted(w, "Zones") || autoname::names(zn, w);
 }
 static bool houseWord(const std::vector<autoname::Item> &lights, const std::string &w) {
   return w == "House" || autoname::counted(w, "House") || autoname::names(lights, w);
@@ -609,8 +609,8 @@ static bool madeName(int n, const std::vector<autoname::Item> &lights) {
   std::vector<autoname::Item> ch;
   for (int i = 0; i < s_count; i++) if (s_chName[i].length()) ch.push_back({s_chName[i].c_str(), false});
   auto known = [&](const std::string &w) {
-    if (w == "All off") return true;
-    if (houseWord(lights, w) || zoneWord(zn, w) || autoname::names(ch, w) || autoname::counted(w, "light") || autoname::counted(w, "lights")) return true;
+    if (!strcasecmp(w.c_str(), "All Off")) return true;     // ("All off" up to v0.16.0-22)
+    if (houseWord(lights, w) || zoneWord(zn, w) || autoname::names(ch, w) || autoname::counted(w, "Light") || autoname::counted(w, "Lights")) return true;
     for (int m = 2; m <= COUNT; m++) if (m != n && w == s_preset[m - 1].name) return true;
     return false;
   };
@@ -679,7 +679,7 @@ String suggestStage(int n) {
     if (!more) zones &= ~pbit(m);
   }
   const String s = nameFrom(n, scenes, zones, lv, house::nameLights(n, blank(n), named));
-  return s.startsWith("All off") && anyOn() ? String() : s;      // something is, but it has no name or stays out of n
+  return s.startsWith("All Off") && anyOn() ? String() : s;      // something is, but it has no name or stays out of n
 }
 String suggest(int n, const uint16_t *levels, const String &house) {
   if (n < 2 || n > COUNT) return "";
@@ -692,9 +692,9 @@ void makeScene(int n) {
 }
 String newName() {
   for (int k = 1;; k++) {
-    const String s = k == 1 ? String("New scene") : "New scene " + String(k);
+    const String s = k == 1 ? String("New Scene") : "New Scene " + String(k);
     bool taken = false;
-    for (const Preset &p : s_preset) taken |= s == p.name;
+    for (const Preset &p : s_preset) taken |= !strcasecmp(s.c_str(), p.name);
     if (!taken) return s;
   }
 }

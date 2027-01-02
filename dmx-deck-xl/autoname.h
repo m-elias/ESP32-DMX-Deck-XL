@@ -69,7 +69,7 @@ inline std::string cut(std::string s, size_t max) {
   return s;
 }
 
-// A name's parts, and whether one is a count as made below ("2 House", "3 zones") or a run ("Zones 1-5").
+// A name's parts, and whether one is a count as made below ("2 House", "3 Zones"; "3 zones" up to v0.16.0-22) or a run ("Zones 1-5").
 inline Parts split(const std::string &s) {
   Parts p; size_t from = 0;
   while (from <= s.size()) { size_t at = s.find('+', from); if (at == std::string::npos) at = s.size(); p.push_back(s.substr(from, at - from)); from = at + 1; }
@@ -77,7 +77,7 @@ inline Parts split(const std::string &s) {
 }
 inline bool counted(const std::string &s, const char *what) {
   size_t i = 0; while (i < s.size() && isdigit((uint8_t)s[i])) i++;
-  return i && s.substr(i) == std::string(" ") + what;
+  return i && s[i] == ' ' && !strcasecmp(s.c_str() + i + 1, what);
 }
 inline bool isRun(const std::string &s) { int a, b, n = 0; return sscanf(s.c_str(), "Zones %d-%d%n", &a, &b, &n) == 2 && n == (int)s.size(); }
 // s names one of these, alone, by its short name or with others ("East").
@@ -87,9 +87,9 @@ inline bool names(const std::vector<Item> &v, const std::string &s) {
   return false;
 }
 
-// many: what the zones are called when they're only counted ("2 zones").
+// many: what the zones are called when they're only counted ("2 Zones").
 inline std::string make(const Parts &scenes, const std::vector<Item> &zones, const std::vector<Item> &lights, size_t max,
-                        const char *many = "zones") {
+                        const char *many = "Zones") {
   const int nl = onCount(lights), nz = onCount(zones);
   Parts z = group(zones), h = group(lights);
   if (nl >= 3 && nl == (int)lights.size()) h = {"House"};

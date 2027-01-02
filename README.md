@@ -243,7 +243,7 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   While held, the key fills from the bottom (green) towards the save, or drains
   (orange) towards an undo, then flashes three times ("Saved" / "Undone").
   A blank key held 3 s saves what's playing there as a new scene, named by what's on (or "New
-  scene") and offered on blue the same way; holding it again within 30 s undoes that and the key is blank again. Nothing is saved
+  Scene") and offered on blue the same way; holding it again within 30 s undoes that and the key is blank again. Nothing is saved
   when nothing is on.
   Letting go once the key shows "Hold" cancels: nothing is saved, recalled or undone. Levels are
   stored past full (up to 400 %), so a brightened preset keeps its balance.

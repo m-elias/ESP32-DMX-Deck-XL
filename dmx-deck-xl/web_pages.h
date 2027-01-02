@@ -746,7 +746,7 @@ const keyOf=n=>data.kmap.findIndex((m,k)=>m==n&&!hk(k));       // where preset n
 const keyName=k=>'row '+((k>>3)+1)+', key '+((k&7)+1);
 const lightsOn=k=>(data.hdev||[]).filter(d=>d.key==k+1);
 // A new one goes by this until it's saved, not by its number in the store.
-const newName=t=>t=='z'?'New zone':'New scene';
+const newName=t=>t=='z'?'New Zone':'New Scene';
 function edName(){
   if(edP()) return ed.fresh?newName(ed.type):data.presets[ed.n-1].name;
   return ed.type=='h'&&ed.lights.length?ed.lights.map(x=>((data.hdev||[]).find(d=>d.s==x)||{}).name||'').join(' + '):ed.type=='h'?'House light key':'Empty key';

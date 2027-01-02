@@ -50,7 +50,7 @@ String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
 String   suggestStage(int n);
 String   suggest(int n, const uint16_t *levels, const String &house);
 void     makeScene(int n);          // n is unused: it's going to be a scene
-String   newName();                 // "New scene", "New scene 2"..: one that isn't taken
+String   newName();                 // "New Scene", "New Scene 2"..: one that isn't taken
 bool     anyOn();                   // something is on: a stage light, or a house light that isn't pinned
 void     rename(int n, const String &name);   // only the name; undoing the last save still works, and puts the old one back
 bool     unused(int n);           // blank, with its default name: free for a new one

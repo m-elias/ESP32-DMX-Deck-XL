@@ -60,7 +60,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   "Zones 1-5", "Center+Brick Wall") for 3 seconds. A tap takes it; another key, or no tap, keeps the old name.
   Edit a key has a Suggest button. Settings > Stream Deck turns both off.
   A name only says what's on: a scene called "Choir+2 House" with its house lights off gives "Choir".
-  A scene with everything off gives "All off".
+  A scene with everything off gives "All Off".
 - Keyboard on the deck: after a save, hold the blue name key for 1 second to type a name on the keys. A new scene
   saved to a blank key offers its name on blue too. (Undoing a save works once the blue is gone.)
 - After every save on the deck the key offers a name on blue: the preset's own when there's no new one to suggest.
@@ -71,7 +71,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
   saved scene. Scenes now store dimmers past 100 %, as they do stage lights.
 - The Off key plays when it's let go. Hold it and tap a house light to switch that light between Off and
   Leave in Off. A house light you add starts as Off in Off (Leave in every other preset).
-- Edit a key: a new scene or zone is called "New scene" or "New zone" until you name it (was "Preset 25").
+- Edit a key: a new scene or zone is called "New Scene" or "New Zone" until you name it (was "Preset 25").
 - Fix: a tap on a zone that was the only thing playing didn't turn it off. That, and Zones off, now leave the
   house lights as they are.
 - Lights page: scene and zone keys keep their own colours while editing.
