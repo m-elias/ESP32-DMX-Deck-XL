@@ -6,6 +6,7 @@
 // inverting the UART's TX line for a moment, so the whole frame uses the
 // hardware UART and needs no bit-banging.
 #include "dmx.h"
+#include "board.h"
 #include <driver/gpio.h>
 #include <esp_system.h>
 #include <HardwareSerial.h>
@@ -145,11 +146,23 @@ static void sendFrame(int slots) {
 //    low right through the reset and boot (OTA, settings, factory reset);
 //  - while the console is in control (we never send), keep it latched low too,
 //    so even an unexpected reset can't disturb the console's DMX.
+// Not latched on the P4: the latch outlives an update or a switch to another version, and up to
+// v0.16.0-20 this pin was the recovery button, so an older version would take the latch for the button
+// held down and erase every setting after 30 s. (-21 did that with -20's latch on GPIO22.) There the
+// transmitter can be on for the moment between a restart and enEarlyLow().
+#if CONFIG_IDF_TARGET_ESP32P4
+static constexpr bool LATCH = false;
+static constexpr int  OLD_EN = 22;             // EN up to v0.16.0-20, maybe still latched low; the recovery button now
+#else
+static constexpr bool LATCH = true;
+static constexpr int  OLD_EN = -1;
+#endif
+static_assert(BUTTON_PIN != PIN_EN, "the recovery button needs a pin of its own");
 static void enHoldLow() {
   gpio_hold_dis((gpio_num_t)PIN_EN);
   gpio_set_level((gpio_num_t)PIN_EN, 0);
   gpio_set_direction((gpio_num_t)PIN_EN, GPIO_MODE_OUTPUT);
-  gpio_hold_en((gpio_num_t)PIN_EN);
+  if (LATCH) gpio_hold_en((gpio_num_t)PIN_EN);
 }
 static void enRelease() { gpio_hold_dis((gpio_num_t)PIN_EN); }
 
@@ -210,6 +223,7 @@ void begin() {
   pinMode(PIN_EN, OUTPUT);
   digitalWrite(PIN_EN, LOW);                  // receive mode: not driving the line
   enRelease();                                // latched low across the restart, if it was planned
+  if (OLD_EN >= 0) gpio_hold_dis((gpio_num_t)OLD_EN);   // before webui::begin() reads the button
   esp_register_shutdown_handler(enHoldLow);   // every planned restart: stay off through boot
   memset(s_levels, 0, sizeof(s_levels));
   uart.setTxBufferSize(UNIVERSE + 64);

@@ -41,6 +41,10 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - All keys use the thinner font (it was bold where it fitted): sharper on the XL.
 - P4: DMX enable moved from GPIO22 to GPIO23 (header pin 8) and the recovery button from GPIO23 to GPIO22
   (pin 11), so one 7-way connector takes all the DMX wires. Move the wire when installing this version.
+- Fix: updating from v0.16.0-20 or older to -21 erased every setting after 30 s. The old version left GPIO22 held
+  low, and -21 took that for the recovery button. A button that's down at start-up is now ignored until
+  it's let go, and the P4 leaves no pin held low for the next version, so going back to an older one is safe too.
+  Going from -21 back to -20 or older is not: go to this version first, or unplug the power within 30 s of the restart.
 - P4: the web pages call the optional button on GPIO22 the recovery button (it was "reset"; it doesn't restart the chip).
 - A preset keeps its key when its Zone setting changes: 1 to 8 are on row 1 and 9 to 16 on row 2, and
   one that isn't a zone acts as a scene there too. (It used to leave the deck when the other row was full.)
