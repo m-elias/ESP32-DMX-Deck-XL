@@ -27,9 +27,9 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | Part | Notes |
 |---|---|
 | Waveshare ESP32-P4-WIFI6-POE-ETH | Runs everything; the deck plugs into its USB-A socket. Wired Ethernet, and Wi-Fi on a second chip (attach the antenna) |
-| Isolated 3.3 V RS-485 module with a DE/RE pin | For the P4: RX GPIO20, TX GPIO21, DE + /RE GPIO22 with a 10K pull-down. Not tested yet |
+| Isolated 3.3 V RS-485 module with a DE/RE pin | For the P4: RX GPIO20, TX GPIO21, DE + /RE GPIO23 with a 10K pull-down. Not tested yet |
 | Elgato Stream Deck XL | 32 LCD keys (8 × 4, 96 px). Needs the ESP32-P4 board |
-| Recovery button (optional) | A push button from GPIO23 to GND. It doesn't restart the chip like the board's RESET button does. A tap approves a waiting sign-in, holding it 10–30 s clears the admin password, and 30 s erases every setting (see [Sign-in](#sign-in)). It does the job BOOT does on other boards: on the P4, BOOT shares a pin with Ethernet |
+| Recovery button (optional) | A push button from GPIO22 (pin 11) to GND. It doesn't restart the chip like the board's RESET button does. A tap approves a waiting sign-in, holding it 10–30 s clears the admin password, and 30 s erases every setting (see [Sign-in](#sign-in)). It does the job BOOT does on other boards: on the P4, BOOT shares a pin with Ethernet |
 
 **The P4 with the SparkFun DMX to LED Shield** ([DEV-15110](https://www.sparkfun.com/sparkfun-esp32-thing-plus-dmx-to-led-shield.html)),
 by jumper wires instead of a plain RS-485 module, with no Feather on the shield. Worked out from
@@ -39,9 +39,14 @@ both schematics, **not tested yet**; check the pin positions against your boards
 |---|---|
 | GPIO20 (pin 14) | 16-pin header, position 14 (RX) |
 | GPIO21 (pin 12) | 16-pin header, position 15 (TX) |
-| GPIO22 (pin 11) | 16-pin header, position 16 (EN) |
+| GPIO23 (pin 8) | 16-pin header, position 16 (EN) |
 | 3V3 (pin 2) | 16-pin header, position 2 (3.3 V, for the optocouplers) |
-| 5V and GND (pins 1 and 13) | 5 V screw terminal, + and − |
+| GND (pin 10) | 16-pin header, position 4 |
+
+Power: USB-C for the P4 and a 5 V supply on the shield's screw terminal, with no 5 V wire between the
+boards. Turn the P4 on first and the shield off first: with the P4 off, a powered shield drives the
+DMX line. All five wires fit one 7-way connector on pins 2 to 14. GPIO6 (pin 16) isn't free: the
+board ties it to the Wi-Fi chip.
 
 The 10K pull-down is for a plain module: leave it out with this shield.
 
@@ -347,7 +352,7 @@ about a minute each time. Use a password of its own: every light keeps it in pla
 - Five wrong passwords pause sign-in for 30 s.
 - The pages use plain HTTP: keep the device on a staff/AV network, not guest Wi-Fi.
 
-**Forgotten admin password:** hold the board's **BOOT** button (P4: the optional recovery button on GPIO23) 10–30 s and let go
+**Forgotten admin password:** hold the board's **BOOT** button (P4: the optional recovery button on GPIO22) 10–30 s and let go
 (30 s erases every setting). Or, if an admin turned on **Settings › Password reset
 from the deck**: hold **Lock + Status** (page 1) while switching the
 device on, for about 15 s. Either clears the admin password and signs everyone

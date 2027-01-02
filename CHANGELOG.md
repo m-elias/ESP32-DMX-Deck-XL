@@ -5,7 +5,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 ## Unreleased
 - ESP32-P4 support: Waveshare ESP32-P4-WIFI6-POE-ETH (boards `p4` and `p4-old`, by chip
   revision). The deck goes in the USB-A socket at high speed; wired Ethernet and Wi-Fi.
-  DMX on GPIO 20 (RX), 21 (TX), 22 (EN) through an isolated RS-485 module. Runs on
+  DMX on GPIO 20 (RX), 21 (TX), 23 (EN) through an isolated RS-485 module. Runs on
   the board (chip v3.2): the XL draws all 32 keys in 0.17 s. Wi-Fi takes over when Ethernet
   drops. DMX output not tested yet.
 - P4 boards: the Update page shows the separate Wi-Fi chip's firmware version and can update it
@@ -39,7 +39,9 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Hold the house dimmers' key and press Lights −/+ to change only them, up to 100 % whatever Lights is at.
 - Page 2: a single light's key turns it on at the Lights −/+ brightness, like the presets (it came on at full).
 - All keys use the thinner font (it was bold where it fitted): sharper on the XL.
-- P4: the web pages call the optional button on GPIO23 the recovery button (it was "reset"; it doesn't restart the chip).
+- P4: DMX enable moved from GPIO22 to GPIO23 (header pin 8) and the recovery button from GPIO23 to GPIO22
+  (pin 11), so one 7-way connector takes all the DMX wires. Move the wire when installing this version.
+- P4: the web pages call the optional button on GPIO22 the recovery button (it was "reset"; it doesn't restart the chip).
 - A preset keeps its key when its Zone setting changes: 1 to 8 are on row 1 and 9 to 16 on row 2, and
   one that isn't a zone acts as a scene there too. (It used to leave the deck when the other row was full.)
 - Settings > Stream Deck: choose the key colours of scenes, zones and house lights (inactive and active) and
