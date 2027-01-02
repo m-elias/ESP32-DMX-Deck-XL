@@ -58,6 +58,7 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Fix: with Lights −/+ set to stay, a house dimmer brighter than the Lights level came back too dim with a
   saved scene. Scenes now store dimmers past 100 %, as they do stage lights.
   A name only says what's on: a scene called "Choir+2 House" with its house lights off gives "Choir".
+  A scene with everything off gives "All off".
 - The Off key plays when it's let go. Hold it and tap a house light to switch that light between Off and
   Leave in Off. A house light you add starts as Off in Off (Leave in every other preset).
 - Edit a key: a new scene or zone is called "New scene" or "New zone" until you name it (was "Preset 25").

@@ -576,7 +576,11 @@ static String nameFrom(int n, const autoname::Parts &scenes, uint32_t zones, con
   else for (int i = 0; i < s_count; i++) if (s_chName[i].length()) v.push_back({s_chName[i].c_str(), lv[i] > 0});
   std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "lights")
                           : autoname::make(scenes, v, lights, PRESET_NAME_MAX);
-  if (s.empty()) return "";
+  if (s.empty()) {                                         // a scene with everything off
+    for (int i = 0; i < s_count; i++) if (lv[i]) return "";
+    if (isZone(n) || autoname::onCount(lights)) return "";
+    s = "All off";
+  }
   const std::string base = s;                              // another preset's name already: "Sermon 2"
   for (int k = 2; k < 100; k++) {
     bool taken = false;
@@ -605,6 +609,7 @@ static bool madeName(int n, const std::vector<autoname::Item> &lights) {
   std::vector<autoname::Item> ch;
   for (int i = 0; i < s_count; i++) if (s_chName[i].length()) ch.push_back({s_chName[i].c_str(), false});
   auto known = [&](const std::string &w) {
+    if (w == "All off") return true;
     if (houseWord(lights, w) || zoneWord(zn, w) || autoname::names(ch, w) || autoname::counted(w, "light") || autoname::counted(w, "lights")) return true;
     for (int m = 2; m <= COUNT; m++) if (m != n && w == s_preset[m - 1].name) return true;
     return false;
@@ -673,7 +678,8 @@ String suggestStage(int n) {
     for (int i = 0; i < s_count; i++) more |= s_preset[m - 1].level[i] && !in[i];
     if (!more) zones &= ~pbit(m);
   }
-  return nameFrom(n, scenes, zones, lv, house::nameLights(n, blank(n), named));
+  const String s = nameFrom(n, scenes, zones, lv, house::nameLights(n, blank(n), named));
+  return s.startsWith("All off") && anyOn() ? String() : s;      // something is, but it has no name or stays out of n
 }
 String suggest(int n, const uint16_t *levels, const String &house) {
   if (n < 2 || n > COUNT) return "";
