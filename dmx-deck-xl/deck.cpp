@@ -51,11 +51,27 @@ static std::atomic<int>  s_trimKey{-1};             // held preset key being tri
 // A scene's key held: the house keys show what that scene does with each light, and a tap changes it.
 static std::atomic<int>  s_sceneKey{-1};
 static std::atomic<uint32_t> s_sceneAt{0};
+static std::atomic<int>  s_offKey{-1};              // Off's key, held: it plays when let go, unless the hold set a house light
 static std::atomic<bool> s_presetHolding{false};    // held long enough to show "Hold"
 static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key went down
 static std::atomic<int>  s_savedKey{-1};
 static std::atomic<uint32_t> s_savedAt{0};
 static std::atomic<int>  s_undoneKey{-1};
+// After a save, the key offers a name made from what's on (on blue that drains) for
+// RENAME_MS from when it's let go: a tap takes it; another key, or no tap, keeps the old name.
+static constexpr uint32_t RENAME_MS = 3000, SAVED_MS = 1000;   // SAVED_MS: "Saved" first
+static std::atomic<bool> s_suggest{true};
+static std::atomic<int>  s_renKey{-1};              // the key offering it
+static std::atomic<uint32_t> s_renAt{0};            // millis() it starts (0 = the key is still held)
+static std::atomic<bool> s_renTap{false};           // that key is down again
+static int  s_renPreset = 0;                        // (deck task only)
+// A blank key held: what's playing is saved as a new scene, put on that key.
+static std::atomic<int>  s_failKey{-1};             // it couldn't be (at s_savedAt)
+static std::atomic<bool> s_failDark{false};         // nothing is on; else every preset is used
+static std::atomic<int>  s_madeKey{-1};             // the key it was last done on, so undoing it makes the key blank again
+static int  s_madePreset = 0, s_madeWas = 0;        // the new preset; what the key had before (s_map)
+static bool s_madeHouse = false;                    // it was for house lights
+static char s_renName[presets::PRESET_NAME_MAX + 1] = "";   // written while s_renKey is -1
 // Page 1 (presets) or page 2 (each light). Stays on a page until switched.
 static std::atomic<int>  s_page{0};
 
@@ -99,6 +115,7 @@ static uint32_t textOn(uint32_t bg) {
   return 0.2126f * lin(bg >> 16) + 0.7152f * lin(bg >> 8) + 0.0722f * lin(bg) > 0.18f ? 0x000000 : 0xFFFFFF;
 }
 
+static void loadMap();
 static void loadBrightness() {
   prefs.begin("deck", false);
   s_maxBright = constrain(prefs.getInt("maxbr", 50), 10, 100);
@@ -106,10 +123,14 @@ static void loadBrightness() {
   s_resetAllowed = prefs.getBool("rstok", false);
   s_locked = prefs.getBool("lock", false);
   keys::setCorner(prefs.getInt("corner", 10));
+  s_suggest = prefs.getBool("names", true);
   loadColours();
+  loadMap();
 }
 
 int  keyCorner() { return keys::corner(); }
+bool suggestNames() { return s_suggest; }
+void setSuggestNames(bool on) { s_suggest = on; prefs.putBool("names", on); }
 void setKeyCorner(int px) { keys::setCorner(px); prefs.putInt("corner", keys::corner()); s_redrawAll = true; }
 
 int  page() { return s_page; }
@@ -117,9 +138,10 @@ void togglePage() { s_page = s_page ? 0 : 1; }
 
 // ---- layout -----------------------------------------------------------------
 // 4 rows of 8. Key k: row k / 8, column k % 8 (left to right, top row first).
-//   Page 1  row 1: presets 1 (Off) to 8          row 2: presets 9-16 (zones, unless changed)
+//   Page 1  rows 1-2: presets (at first 1 (Off) to 16, 9-16 zones)
 //   Page 2  rows 1-2: DMX channels 1-16 (each light on its own key)
-//   Both    row 3: house lights (switches, then the dimmers together)
+//   Both    row 3: house lights, or presets
+//           Any key of rows 1-3 but Off can be a preset or house lights (house::isHouseKey).
 //           row 4: the command keys below
 enum Role : uint8_t { R_NONE, R_PRESET, R_CHANNEL, R_HOUSE,
                       R_LIGHTS_DOWN, R_LIGHTS_UP, R_FADE, R_DECK_DOWN, R_DECK_UP, R_LOCK, R_STATUS, R_PAGE,
@@ -139,15 +161,108 @@ static Role roleOf(int k, int page) {
   if (k < 0 || k >= KEYS) return R_NONE;
   const int row = k / COLS;
   if (row == 3) return ROW4[page ? 1 : 0][k % COLS];
-  if (row == 2) return R_HOUSE;
-  if (page) return k < presets::channels() ? R_CHANNEL : R_NONE;
-  return presetForKey(k, 0) ? R_PRESET : R_NONE;
+  if (page && row < 2) return k < presets::channels() ? R_CHANNEL : R_NONE;
+  if (house::isHouseKey(k + 1)) return R_HOUSE;
+  return presetForKey(k, page) ? R_PRESET : R_NONE;
 }
 static Role roleOf(int k) { return roleOf(k, s_page); }
+// A key of rows 1-3 with nothing on it.
+static bool emptyKey(int k) {
+  if (k < 1 || k >= 3 * COLS || (s_page && k < 2 * COLS)) return false;
+  const Role r = roleOf(k);
+  return r == R_NONE || (r == R_HOUSE && house::keyFree(k + 1));
+}
 
-// By number, so a preset keeps its key whether it's a scene or a zone.
+// Which preset is on each key of rows 1-3 (0 = none). A key for house lights keeps its preset
+// here, unseen, for when it's changed back. Key 1 is always Off.
+constexpr int MAP_KEYS = 3 * COLS;
+static uint8_t s_map[MAP_KEYS] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 };
+static void saveMap() { prefs.putBytes("kmap", s_map, sizeof(s_map)); presets::lookChanged(); }
+static bool goodMap(const uint8_t *m) {       // Off on key 1, nothing twice
+  uint32_t seen = 0;
+  for (int k = 0; k < MAP_KEYS; k++) {
+    if (m[k] > presets::COUNT || (m[k] == 1) != (k == 0) || (m[k] && (seen >> m[k] & 1))) return false;
+    seen |= 1u << m[k];
+  }
+  return true;
+}
+static void loadMap() {
+  uint8_t m[MAP_KEYS];
+  if (prefs.getBytesLength("kmap") == sizeof(m) && prefs.getBytes("kmap", m, sizeof(m)) && goodMap(m)) memcpy(s_map, m, sizeof(m));
+}
+String keyMapJson() {
+  String j = "[";
+  for (int k = 0; k < MAP_KEYS; k++) { if (k) j += ','; j += String(s_map[k]); }
+  return j + "]";
+}
+String setKeyMap(const String &csv) {
+  uint8_t m[MAP_KEYS] = {};
+  int from = 0;
+  for (int k = 0; k < MAP_KEYS; k++) {
+    if (from > (int)csv.length()) return "Bad key list.";
+    int c = csv.indexOf(',', from); if (c < 0) c = csv.length();
+    m[k] = (uint8_t)csv.substring(from, c).toInt(); from = c + 1;
+  }
+  if (!goodMap(m)) return "Bad key list.";
+  memcpy(s_map, m, sizeof(m)); saveMap();
+  return "";
+}
+String setKeyPreset(int key, int n) {
+  if (key < 2 || key > MAP_KEYS || n < 2 || n > presets::COUNT) return "That key can't be changed.";
+  int other = 0;
+  for (int k = 1; k < MAP_KEYS; k++) if (s_map[k] == n && k != key - 1) other = k + 1;
+  if (other && !house::isHouseKey(other)) {   // on another key: the two keys change places
+    std::swap(s_map[key - 1], s_map[other - 1]);
+    house::swapKeys(key, other);
+  } else {                                     // not on a key: what was here stays stored
+    if (other) s_map[other - 1] = 0;
+    s_map[key - 1] = n;
+    house::setHouseKeys(house::houseKeys() & ~(1u << (key - 1)));
+  }
+  saveMap();
+  return "";
+}
+// What's playing into a new scene on blank key k (0-23), named by what's on.
+static void saveNew(int k) {
+  s_savedKey = s_undoneKey = s_failKey = -1;
+  s_failDark = !presets::anyOn();
+  int n = 0;
+  if (!s_failDark) {
+    if (presets::unused(s_map[k])) n = s_map[k];             // its own, from when it was for house lights
+    uint32_t onKeys = 0; for (uint8_t m : s_map) onKeys |= 1u << m;
+    for (int pass = 0; pass < 2 && !n; pass++)               // one that isn't on a key, else behind a house light
+      for (int m = 2; m <= presets::COUNT && !n; m++) {
+        if (!presets::unused(m) || (!pass && (onKeys >> m & 1))) continue;
+        bool shown = false;
+        for (int j = 1; j < MAP_KEYS; j++) shown |= s_map[j] == m && !house::isHouseKey(j + 1);
+        if (!shown) n = m;
+      }
+  }
+  if (!n) { s_failKey = k; return; }
+  const int was = s_map[k]; const bool wasHouse = house::isHouseKey(k + 1);
+  presets::makeScene(n);
+  String nm = s_suggest ? presets::suggestStage(n) : String();
+  if (!nm.length()) nm = presets::newName();
+  setKeyPreset(k + 1, n);                                    // before the save: changing keys ends a pending undo
+  presets::saveFromStage(n, "on the deck (new)");
+  presets::rename(n, nm);
+  s_madePreset = n; s_madeWas = was; s_madeHouse = wasHouse; s_madeKey = k; s_savedKey = k;
+}
+// Preset n's last save was undone: if that save made it, its key is blank again.
+void saveUndone(int n) {
+  const int k = s_madeKey;
+  if (k < 0 || n != s_madePreset) return;
+  s_madeKey = -1;
+  if (!presets::unused(n) || s_map[k] != n) return;
+  s_map[k] = s_madeWas;
+  if (s_madeHouse) house::setHouseKeys(house::houseKeys() | 1u << k);
+  saveMap();
+}
+void presetRemoved(int n) {
+  for (int k = 1; k < MAP_KEYS; k++) if (s_map[k] == n) { s_map[k] = 0; saveMap(); }
+}
 int presetForKey(int k, int page) {
-  return page || k < 0 || k >= 2 * COLS || k >= presets::COUNT ? 0 : k + 1;
+  return k < 0 || k >= MAP_KEYS || (page && k < 2 * COLS) || house::isHouseKey(k + 1) ? 0 : s_map[k];
 }
 int presetForKey(int k) { return presetForKey(k, s_page); }
 
@@ -201,11 +316,36 @@ static void fmtDs(char *out, size_t n, uint16_t ds) {
   if (ds % 10) snprintf(out, n, "%u.%u s", ds / 10, ds % 10); else snprintf(out, n, "%u s", ds / 10);
 }
 
+// A hold's progress, visible round a finger: saving fills the key from the bottom up (green);
+// undoing a save just made drains it (orange).
+static void holdFace(Face &f, bool un) {
+  const uint32_t held = millis() - s_holdStart;
+  const float p = constrain((float)((int32_t)held - (int32_t)HOLD_SHOW_MS) / (SAVE_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
+  strlcpy(f.text, un ? "Hold\nto undo" : "Hold\nto save", sizeof(f.text));
+  f.bg = 0x26303F; f.fg = 0xFFFFFF;
+  f.fillBg = un ? 0xC77B12 : 0x1E9E56;
+  f.fill = (uint8_t)lroundf((un ? 1.f - p : p) * 255);
+  f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);   // ~16 steps: smooth enough, fewer redraws
+}
+static void doneFace(Face &f, bool saved) {
+  const uint32_t t = millis() - s_savedAt;
+  const bool flash = t < 600 && (t / 100) % 2 == 0;
+  strlcpy(f.text, saved ? "Saved" : "Undone", sizeof(f.text));
+  f.bg = flash ? (saved ? 0x2ECC71 : 0xF0B030) : (saved ? 0x1E7A46 : 0xB9770E);
+  f.fg = flash ? 0x000000 : 0xFFFFFF;
+}
 Face faceFor(int k, bool web) {
   Face f{}; f.bg = 0x000000; f.fg = 0xFFFFFF;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const bool lk = s_locked && !web;     // the web page greys these itself, for operators only
   const Role r = roleOf(k);
+  if (!web && emptyKey(k)) {
+    if (s_presetHolding && s_presetHoldKey == k) holdFace(f, false);
+    else if (millis() - s_savedAt < 1500 && s_undoneKey == k) doneFace(f, false);
+    else if (millis() - s_savedAt < 1500 && s_failKey == k) { strlcpy(f.text, s_failDark ? "Nothing\nis on" : "No room", sizeof(f.text)); f.bg = 0x9C2A1E; }
+    else f.text[0] = 0;
+    return f;
+  }
   if (r == R_NONE) { f.text[0] = 0; return f; }
   if (r == R_PRESET) {
     const int n = presetForKey(k);
@@ -218,29 +358,20 @@ Face faceFor(int k, bool web) {
       f.bg = 0x8A4500; f.fg = 0xFFFFFF;
       return f;
     }
-    if (!web && s_presetHolding && s_presetHoldKey == k) {
-      // The hold's progress, visible round a finger: saving fills the key from
-      // the bottom up (green); undoing a save just made drains it (orange).
-      const bool un = presets::undoReady(n);
-      const uint32_t held = millis() - s_holdStart;
-      const float p = constrain((float)((int32_t)held - (int32_t)HOLD_SHOW_MS) / (SAVE_HOLD_MS - HOLD_SHOW_MS), 0.f, 1.f);
-      strlcpy(f.text, un ? "Hold\nto undo" : "Hold\nto save", sizeof(f.text));
-      f.bg = 0x26303F; f.fg = 0xFFFFFF;
-      f.fillBg = un ? 0xC77B12 : 0x1E9E56;
-      f.fill = (uint8_t)lroundf((un ? 1.f - p : p) * 255);
-      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);   // ~16 steps: smooth enough, fewer redraws
-      return f;
-    }
+    if (!web && s_presetHolding && s_presetHoldKey == k) { holdFace(f, presets::undoReady(n)); return f; }
     // Saved / undone: flash 3 times, then the word for a moment.
     const bool justSaved = s_savedKey == k, justUndone = s_undoneKey == k;
-    if ((justSaved || justUndone) && millis() - s_savedAt < 1500) {
-      const uint32_t t = millis() - s_savedAt;
-      const bool flash = t < 600 && (t / 100) % 2 == 0;
-      strlcpy(f.text, justSaved ? "Saved" : "Undone", sizeof(f.text));
-      f.bg = flash ? (justSaved ? 0x2ECC71 : 0xF0B030) : (justSaved ? 0x1E7A46 : 0xB9770E);
-      f.fg = flash ? 0x000000 : 0xFFFFFF;
+    const uint32_t ra = s_renAt;
+    if (!web && s_renKey == k && ra && (int32_t)(millis() - ra) >= 0) {
+      // The new name, still, on blue that drains as the time runs out.
+      const float left = constrain(1.f - (float)(millis() - ra) / RENAME_MS, 0.f, 1.f);
+      strlcpy(f.text, s_renName, sizeof(f.text));
+      f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x1F6FB5;
+      f.fill = (uint8_t)lroundf(left * 255);
+      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
       return f;
     }
+    if ((justSaved || justUndone) && millis() - s_savedAt < 1500) { doneFace(f, justSaved); return f; }
     f.bg = s_col[zone ? COL_ZONE : COL_SCENE]; f.fg = textOn(f.bg);
     if (con || lk) { f.bg = 0x101010; f.fg = 0x5A5A5A; }
     // Changed by hand since it was recalled: the same purple as "Manual" (holding
@@ -263,7 +394,7 @@ Face faceFor(int k, bool web) {
   }
   if (const int sk = s_sceneKey; r == R_HOUSE && !web && sk >= 0 && millis() - s_sceneAt >= HOLD_SHOW_MS) {
     // "Under\nBalcony\nLeave": two lines of name at most
-    const house::LookKey l = house::lookKey(presetForKey(sk), k % COLS);
+    const house::LookKey l = house::lookKey(presetForKey(sk), k);
     if (!l.name[0]) { f.text[0] = 0; return f; }
     String nm = l.name;
     if (nm.length() > 14) { const int sp = nm.lastIndexOf(' ', 14); nm = nm.substring(0, sp > 0 ? sp : 14); }
@@ -277,7 +408,7 @@ Face faceFor(int k, bool web) {
     return f;
   }
   if (r == R_HOUSE) {
-    const house::DeckKey h = house::deckKey(k % COLS);
+    const house::DeckKey h = house::deckKey(k);
     if (!h.name[0]) { f.text[0] = 0; return f; }
     const uint32_t held = millis() - s_houseHoldAt;
     if (!web && s_houseHoldKey == k && held >= PIN_SHOW_MS && held < 60000) {      // the hold's progress, as on a preset key
@@ -289,7 +420,7 @@ Face faceFor(int k, bool web) {
       return f;
     }
     f.pin = h.pinned;
-    if (h.dimmers && h.on) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
+    if (h.level) snprintf(f.text, sizeof(f.text), "%s\n%d%%", h.name, max(1, (h.level * 100 + 127) / 255));
     else strlcpy(f.text, h.name, sizeof(f.text));
     if (!h.online) { f.bg = 0x161616; f.fg = 0x5A5A5A; }            // not connected
     else if (h.on) { f.bg = s_col[COL_HOUSE_ON]; f.fg = textOn(f.bg); }
@@ -421,7 +552,7 @@ String facesJson() {
       if (*t == '\n') j += "\\n";
       else { if (*t == '"' || *t == '\\') j += '\\'; j += *t; }
     }
-    const int arg = r == R_PRESET ? presetForKey(k) : r == R_CHANNEL ? k : r == R_HOUSE ? k % COLS : 0;
+    const int arg = r == R_PRESET ? presetForKey(k) : r == R_CHANNEL ? k : r == R_HOUSE ? k : 0;
     snprintf(c, sizeof(c), "\",\"#%06lx\",\"#%06lx\",\"%s\",%d%s]", (unsigned long)f.bg, (unsigned long)f.fg, roleCode(r), arg, f.pin ? ",1" : "");
     j += c;
   }
@@ -709,7 +840,7 @@ static String reportString(const uint8_t *p, int len) {
 }
 
 static void closeDevice() {
-  s_ready = false;
+  s_ready = false; s_offKey = -1;
   if (!s_dev) return;
   for (uint8_t ep : { s_epIn, s_epOut }) {
     if (!ep) continue;
@@ -846,12 +977,14 @@ static void onKey(int k) {
   s_presses++; s_lastKey = k;
   const bool con = dmx::mode() == dmx::Mode::Console;
   const Role r = roleOf(k);
+  if (s_renKey >= 0) { if (s_renKey == k && s_renAt) s_renTap = true; else s_renKey = -1; }   // another key: the old name stays
   if (s_locked && !(r == R_DECK_DOWN || r == R_DECK_UP || r == R_STATUS || r == R_PAGE || r == R_LOCK)) return;   // locked
   if (r == R_PRESET) {
     const int n = presetForKey(k);
     // Another preset key held down (not Off): it works as Shift, and this one is
     // added to what's playing, or taken out if it's in. The held key then neither
     // saves nor recalls when let go.
+    if (s_offKey >= 0 && n >= 2) { s_offKey = -1; s_sceneKey = -1; presets::recall(1); }   // Off held, another one pressed: Off first
     if (!con && n >= 2) {
       for (int j = 0; j < KEYS; j++) {
         if (j == k || !(s_keysDown & (1u << j)) || roleOf(j) != R_PRESET || presetForKey(j) < 2) continue;
@@ -864,25 +997,29 @@ static void onKey(int k) {
     }
     // Any preset but Off: wait for release. A tap plays a scene alone, or adds a zone
     // to what's playing (takes it out if it's in); held 3 s saves what's playing into
-    // it; let go in between = nothing. Off plays at once.
+    // it; let go in between = nothing. Off plays when let go, however long it was held.
     if (!con && n >= 2) {
       if (!presets::isZone(n)) { s_sceneAt = millis(); s_sceneKey = k; }
       s_presetHoldKey = k; return;
     }
-    presets::recall(n);                                             // ignored while the console is in control
+    if (!con && n == 1) { s_sceneAt = millis(); s_sceneKey = k; s_offKey = k; }   // plays when let go; held: what Off does with each house light
   }
   else if (r == R_CHANNEL) channelTap(k);
   else if (const int sk = s_sceneKey; r == R_HOUSE && !con && sk >= 0 && (s_keysDown & (1u << sk))) {
-    // A scene's key held: Leave <-> as the light is now, in that scene only. Its key then
+    // A scene's key held: Leave <-> as the light is now (Off's key: Leave <-> off), in that scene only. Its key then
     // neither saves nor plays; the lights themselves don't change.
     if (s_presetHoldKey == sk) { s_presetHoldKey = -1; s_presetHolding = false; }
+    if (s_offKey == sk) s_offKey = -1;
     s_sceneAt = millis() - HOLD_SHOW_MS;                       // show it at once
-    house::deckLook(presetForKey(sk), k % COLS, presets::grandMaster() ? 100 : presets::master());
+    house::deckLook(presetForKey(sk), k, presets::grandMaster() ? 100 : presets::master());
     presets::lookChanged();
+  }
+  else if (emptyKey(k)) {                                      // blank: held 3 s saves what's playing as a new scene here
+    if (!con && !(s_presetHoldKey >= 0 && (s_keysDown & (1u << s_presetHoldKey)))) s_presetHoldKey = k;
   }
   else if (r == R_HOUSE) {                                     // on/off when let go; held: pin (deck task)
     const int was = s_houseHoldKey;
-    if (was >= 0) houseTap(was % COLS);                        // two at once: the first one is a tap
+    if (was >= 0) houseTap(was);                        // two at once: the first one is a tap
     s_houseHoldAt = millis(); s_houseHoldKey = k;
   }
   else if (r == R_LIGHTS_DOWN || r == R_LIGHTS_UP) {
@@ -897,7 +1034,7 @@ static void onKey(int k) {
       const int dir = other >= 0 && (s_keysDown & (1u << other)) ? 0 : r == R_LIGHTS_UP ? 1 : -1;
       if (s_presetHoldKey == held) { s_presetHoldKey = -1; s_presetHolding = false; }
       if (s_houseHoldKey == held) s_houseHoldKey = -1;
-      if (roleOf(held) == R_HOUSE) house::deckTrim(held % COLS, dir, presets::masterStepPct());
+      if (roleOf(held) == R_HOUSE) house::deckTrim(held, dir, presets::masterStepPct());
       else if (const int n = presetForKey(held); presets::isZone(n) && presets::lit(n)) { s_trimKey = held; presets::trim(n, dir); }
     }
     else if (con) {}
@@ -914,7 +1051,7 @@ static void onKey(int k) {
   else if (r == R_ZONES_OFF) { if (!con) presets::zonesOff(); }
   else if (r == R_HOUSE_OFF) house::allOff();
   else if (r == R_REVERT) { if (!con) presets::revert(); }
-  else if (r == R_UNDO) { if (!con && presets::undoPreset()) presets::undo(auth::Role::Admin, "on the deck (Undo save)"); }
+  else if (r == R_UNDO) { if (const int n = presets::undoPreset(); !con && n && presets::undo(auth::Role::Admin, "on the deck (Undo save)").isEmpty()) saveUndone(n); }
   // Lock: held 2 s, see the deck task
 }
 
@@ -1001,8 +1138,17 @@ static void deckTask(void *) {
       s_presetHolding = down && held >= HOLD_SHOW_MS;
       if (down && held >= SAVE_HOLD_MS) {
         if (dmx::mode() != dmx::Mode::Console && !s_locked) {
-          if (presets::undoByHold(presetForKey(hk))) { s_undoneKey = hk; s_savedKey = -1; }
-          else { presets::saveFromStage(presetForKey(hk), "on the deck"); s_undoneKey = -1; s_savedKey = hk; }
+          const int n = presetForKey(hk);
+          s_renKey = -1; s_renTap = false; s_failKey = -1;      // (an earlier refusal goes by s_savedAt too)
+          if (emptyKey(hk)) saveNew(hk);
+          else if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; saveUndone(n); }
+          else {
+            const String nm = s_suggest ? presets::suggestStage(n) : String();   // (after the save only n is playing)
+            presets::saveFromStage(n, "on the deck"); s_undoneKey = -1; s_savedKey = hk;
+            if (nm.length() && nm != presets::get(n).name) {
+              strlcpy(s_renName, nm.c_str(), sizeof(s_renName)); s_renPreset = n; s_renAt = 0; s_renKey = hk;
+            }
+          }
           s_savedAt = millis();
         }
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
@@ -1010,13 +1156,21 @@ static void deckTask(void *) {
         // A tap plays it. A hold let go early (the key already showed "Hold")
         // does nothing, so it doesn't count as a change on stage and a pending
         // undo stays available.
-        if (held < 400) {
+        if (held < 400 && !emptyKey(hk)) {
           const int n = presetForKey(hk);
-          if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);
+          if (s_renTap && s_renKey == hk) { if (n == s_renPreset) presets::rename(n, s_renName); }   // takes the name, plays nothing
+          else if (presets::isZone(n)) presets::toggle(n); else presets::recall(n);
         }
         s_presetHoldKey = -1; s_presetHolding = false; presetAt = 0;
       }
     } else presetAt = 0;                 // (a hold can end early: its key was used as Shift)
+    if (const int ok = s_offKey; ok >= 0 && !(s_keysDown & (1u << ok))) { s_offKey = -1; if (!s_locked) presets::recall(1); }
+    if (const int rk = s_renKey; rk >= 0) {
+      const bool down = s_keysDown & (1u << rk);
+      if (!s_renAt) { if (!down) { const uint32_t a = s_savedAt + SAVED_MS, now = millis(); s_renAt = ((int32_t)(now - a) > 0 ? now : a) | 1; } }
+      else if (s_renTap) { if (!down) { s_renKey = -1; s_renTap = false; } }          // taken, or held and let go
+      else if ((int32_t)(millis() - s_renAt) >= (int32_t)RENAME_MS) s_renKey = -1;
+    }
     { const int sk = s_sceneKey; if (sk >= 0 && !(s_keysDown & (1u << sk))) s_sceneKey = -1; }
     { const int tk = s_trimKey; if (tk >= 0 && !(s_keysDown & (1u << tk))) s_trimKey = -1; }   // trim key let go
 
@@ -1026,8 +1180,8 @@ static void deckTask(void *) {
       const bool down = s_keysDown & (1u << hh);
       if (!down || held >= PIN_HOLD_MS) {
         s_houseHoldKey = -1;
-        if (down) { if (!s_locked) housePin(hh % COLS); }
-        else if (held < PIN_SHOW_MS + 50) houseTap(hh % COLS);
+        if (down) { if (!s_locked) housePin(hh); }
+        else if (held < PIN_SHOW_MS + 50) houseTap(hh);
       }
     }
 

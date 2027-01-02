@@ -27,13 +27,14 @@ HDEV = [{"s": 0, "name": "Track Left", "node": "feit-dimmer-1", "type": "dimmer"
         {"s": 1, "name": "Track Right", "node": "feit-dimmer-2", "type": "dimmer", "min": 31}] + \
        [{"s": i + 2, "name": nm, "node": "192.168.12.%d" % (217 + i), "type": "kasa", "min": 0} for i, nm in enumerate(
         ["Under balcony", "Above balcony", "East inner", "East outer", "West inner", "West outer", "Stage wall"])]
+for _d, _k in zip(HDEV, [24, 24, 17, 18, 19, 20, 21, 22, 23]): _d["key"] = _k
 HS = [[0, 1, 1, 178], [1, 1, 1, 115], [2, 1, 1, 0], [3, 1, 0, 0], [4, 1, 1, 0], [5, 1, 1, 0], [6, 1, 1, 0], [7, 1, 1, 0], [8, 0, 0, 0]]
 HLOOK = [[2, 178], [1, 0], [2, 0], [0, 0], [2, 0], [2, 0], [2, 0], [2, 0], [1, 0]] + [[0, 0]] * 7
 PRESET_NAMES = ["Off", "Sunday band", "Full Stage", "Pulpit only", "Pulpit w/ceil", "Preset 6", "Preset 7", "Preset 8",
-                "Preset 9", "Preset 10", "Choir", "Narrator", "Manger", "Angels", "Shep-\nherds", "Candle\nlight", "Finale"]
+                "Preset 9", "Preset 10", "Choir", "Narrator", "Manger", "Angels", "Shep-\nherds", "Candle\nlight", "Finale"] + ["Preset %d" % n for n in range(18, 31)]
 PAGE = int(os.environ.get("PAGE", "0"))   # preset page shown on the deck (0: 2-10, 1: 11-17)
-PRESETS = [{"n": i + 1, "name": nm, "levels": [0] * CH if i == 0 else (RAW if i == 2 else LEVELS), "fade": None,
-           "op": i >= 2, "zone": 9 <= i + 1 <= 16, "edit": i > 0 and (ROLE == "admin" or i >= 2),
+PRESETS = [{"n": i + 1, "name": nm, "levels": [0] * CH if i == 0 or nm.startswith("Preset ") else (RAW if i == 2 else LEVELS), "fade": None,
+           "op": i >= 2, "zone": 9 <= i + 1 <= 16, **({"free": True} if nm.startswith("Preset ") else {}), "edit": i > 0 and (ROLE == "admin" or i >= 2),
             "house": HLOOK if i == 2 else [[0, 0]] * 16, **({"hedit": True} if i == 0 and ROLE == "admin" else {})} for i, nm in enumerate(PRESET_NAMES)]
 
 CONSOLE = MODE == "console"
@@ -55,10 +56,10 @@ def faces():
         f = [["Ch %d" % (i + 1), "#f0b429" if LEVELS[i] else "#262626", "#000000" if LEVELS[i] else "#b8b8b8", "c", i] for i in range(16)]
     else:
         f = [preset(n) for n in range(1, 9)] + [preset(n) for n in range(9, 17)]
-    f += [["Under\nbalcony", "#fff1cc", "#2a2000", "h", 0], ["Above\nbalcony", "#0e4e4a", "#ffffff", "h", 1],
-          ["East inner", "#0e4e4a", "#ffffff", "h", 2], ["East outer", "#0e4e4a", "#ffffff", "h", 3],
-          ["West inner", "#0e4e4a", "#ffffff", "h", 4], ["West outer", "#0e4e4a", "#ffffff", "h", 5],
-          ["Stage wall", "#fff1cc", "#2a2000", "h", 6], ["Track\n60%", "#fff1cc", "#2a2000", "h", 7]]
+    f += [["Under\nbalcony", "#fff1cc", "#000000", "h", 16], ["Above\nbalcony", "#0e4e4a", "#ffffff", "h", 17],
+          ["East inner", "#0e4e4a", "#ffffff", "h", 18], ["East outer", "#0e4e4a", "#ffffff", "h", 19],
+          ["West inner", "#0e4e4a", "#ffffff", "h", 20], ["West outer", "#0e4e4a", "#ffffff", "h", 21],
+          ["Stage wall", "#fff1cc", "#000000", "h", 22], ["Track\n60%", "#fff1cc", "#000000", "h", 23]]
     lights = [fn("Lights -\n(120%)", "m-", dim), fn("Lights +\n(120%)", "m+", dim)]
     status = fn("Status", "st")
     if PAGE:
@@ -78,13 +79,13 @@ API = {
                 **({"user": {"name": "Operator"}} if ROLE == "operator" else {})},
     "/api/settings/dmx": SETTINGS,
     "/api/settings/ui": {"accent": "#4a8fcc", "default": "#4a8fcc"},
-    "/api/settings/deck": {"maxBright": 50, "corner": 10, "cols": ["#000000", "#464646", "#0e4e4a", "#1f2a38", "#2ecc71", "#f0b429", "#fff1cc"],
+    "/api/settings/deck": {"maxBright": 50, "corner": 10, "names": True, "cols": ["#000000", "#464646", "#0e4e4a", "#1f2a38", "#2ecc71", "#f0b429", "#fff1cc"],
                            "defs": ["#000000", "#464646", "#0e4e4a", "#1f2a38", "#2ecc71", "#f0b429", "#fff1cc"]},
     "/api/settings/recovery": {"deckReset": False},
     "/api/presets": {"role": ROLE, "output": not CONSOLE, "forced": False, "active": 0 if CONSOLE else 3, "sv": 1,
                     "master": 100, "fmode": "Normal", "mode": MODE, "held": False, "hb": 0,
                     "settings": SETTINGS, "stage": LEVELS, "raw": RAW, "undo": 3, "presets": PRESETS, "faces": faces(), "page": PAGE, "locked": LOCKED,
-                    "hdev": HDEV, "hs": HS},
+                    "names": True, "hkeys": 0xFF0000, "kmap": list(range(1, 25)), "hdev": HDEV, "hs": HS},
     "/api/house/config": {"on": True, "user": "house", "passSet": True, "kasaSet": True, "step": 200, "devices": HDEV, "hs": HS},
     "/api/fw": {"version": "preview", "built": "Dec 2 2026 20:00:00", "chip": "ESP32-D0WD", "pendingVerify": False,
                 "running": {"label": "app0", "version": "preview", "state": "valid"},

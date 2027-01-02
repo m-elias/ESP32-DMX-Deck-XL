@@ -329,7 +329,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
     <p class="hint">In the order they show on the Lights page.
       <b>ESPHome</b> devices: their ESPHome <code>name:</code>; a dimmer needs a light called "Dimmer", a switch a switch called "Switch".
       <b>Kasa HS200</b>: its MAC address (on its label; the device finds its IP, even if it changes) or a fixed IP address.
-      Dimmers' <b>Lowest</b>: the level where the lamps glow steadily; the fader's 1 % starts there.</p>
+      Dimmers' <b>Lowest</b>: the level where the lamps glow steadily; the fader's 1 % starts there.
+      A light's key on the deck: <a href="/">Lights</a> page &gt; Edit a key. A new light goes on the first empty house light key.
+      <b>Demo</b>: the light acts as connected everywhere, but nothing is sent to the real one. Its address can wait until you switch Demo off.</p>
     <div id="hList"></div>
     <div class="btn-row" style="margin-top:10px">
       <button class="touch-button secondary" onclick="hAdd()">Add a light</button>
@@ -388,6 +390,9 @@ const char SETTINGS_PAGE[] PROGMEM = PAGE_HEAD("Settings - " APP_NAME) R"rawlite
       <input type="number" id="corner" min="0" max="20" step="2" inputmode="numeric">
       <p class="hint">Draws coloured keys as a rounded tile so the colour follows the rounded keycap. 0 = square. Default 10.</p>
     </div>
+    <div class="status-item"><span>Suggest preset names</span>
+      <label class="toggle-switch"><input type="checkbox" id="sugNames" onchange="setSugNames()"><span class="toggle-slider"></span></label></div>
+    <p class="hint">After a save on the deck, the key offers a name made from the lights that are on. Tap it within 3 seconds to use it; otherwise the old name stays. Also shows the Suggest button when you edit a key.</p>
     <div class="form-group">
       <label>Key colours</label>
       <div id="colRows"></div>
@@ -468,12 +473,13 @@ async function scaleFull(){
 // ---- house lights ----
 let hDevs=[], hState={};
 function hRow(d,i){
-  const st=hState[d.s], dot=d.s<0?'<span class="hdot"></span>':`<span class="hdot${st&&st[1]?' on':''}" data-s="${d.s}" title="${st&&st[1]?'Connected':'Not connected'}${d.at?' (at '+d.at+')':''}">●</span>`;
+  const st=hState[d.s], dot=d.s<0?'<span class="hdot"></span>':`<span class="hdot${st&&st[1]?' on':''}" data-s="${d.s}" title="${d.demo?'Demo':st&&st[1]?'Connected':'Not connected'}${d.at?' (at '+d.at+')':''}">●</span>`;
   const e=t=>String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
   return `<div class="hset">${dot}`+
-    `<select onchange="hDevs[${i}].type=this.value;hDraw()"><option value="dimmer"${d.type=='dimmer'?' selected':''}>ESPHome dimmer</option><option value="switch"${d.type=='switch'?' selected':''}>ESPHome switch</option><option value="kasa"${d.type=='kasa'?' selected':''}>Kasa HS200</option></select>`+
+    `<div class="htype"><select onchange="hDevs[${i}].type=this.value;hDraw()"><option value="dimmer"${d.type=='dimmer'?' selected':''}>ESPHome dimmer</option><option value="switch"${d.type=='switch'?' selected':''}>ESPHome switch</option><option value="kasa"${d.type=='kasa'?' selected':''}>Kasa HS200</option></select>`+
+    `<label class="hdemo" title="Acts as a connected light; nothing is sent to the real one"><input type="checkbox"${d.demo?' checked':''} onchange="hDevs[${i}].demo=this.checked;hDraw()"> Demo</label></div>`+
     `<input type="text" class="hn" maxlength="16" placeholder="Name" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.name)}" oninput="hDevs[${i}].name=this.value;hDirty()">`+
-    `<input type="text" class="hnode" maxlength="31" placeholder="${d.type=='kasa'?'IP or MAC address':'ESPHome name'}" autocapitalize="none" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.node)}" oninput="hDevs[${i}].node=this.value.trim();hDirty()">`+
+    `<input type="text" class="hnode" maxlength="31" placeholder="${d.type=='kasa'?'IP or MAC address':'ESPHome name'}${d.demo?' (later)':''}" autocapitalize="none" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore value="${e(d.node)}" oninput="hDevs[${i}].node=this.value.trim();hDirty()">`+
     (d.type=='dimmer'?`<label class="hmin" title="The dimmer level the fader's 1 % gives: the lowest steady glow">Lowest <input type="number" min="0" max="50" step="1" inputmode="numeric" value="${Math.round((d.min||0)/2.55)}" oninput="hDevs[${i}].min=Math.round(Math.min(50,Math.max(0,+this.value||0))*2.55);hDirty()"> %</label>`:'<span class="hmin"></span>')+
     `<span class="hbtns"><button title="Up" onclick="hMove(${i},-1)" ${i?'':'disabled'}>↑</button><button title="Down" onclick="hMove(${i},1)" ${i<hDevs.length-1?'':'disabled'}>↓</button>`+
     `<button title="Remove" onclick="hDel(${i})">✕</button></span></div>`;
@@ -481,7 +487,7 @@ function hRow(d,i){
 function hDraw(){ $('hList').innerHTML=hDevs.length?hDevs.map(hRow).join(''):'<p class="hint">None yet.</p>'; hDirty(); }
 // What was last saved; each section's Save sends its own changes and the saved values of the others.
 let hSaved=null;
-const hDevsStr=l=>l.map(d=>[d.s,d.type,d.node,d.type=='dimmer'?d.min||0:0,d.name].join('|')).join('\n');
+const hDevsStr=l=>l.map(d=>[d.s,d.type,d.node,(d.type=='dimmer'?d.min||0:0)+',,'+(d.demo?1:0),d.name].join('|')).join('\n');
 function hDirty(){
   if(!hSaved) return;
   $('hSaveL').disabled=hDevsStr(hDevs)===hDevsStr(hSaved.devices);
@@ -492,7 +498,7 @@ function hShow(c){
   $('hOn').checked=c.on; $('hUser').value=c.user; $('hPass').value=''; $('hStep').value=c.step||200;
   $('kUser').value=c.kuser||''; $('kPass').value=''; $('kPass').placeholder=c.kasaSet?'Unchanged':''; $('kState').textContent='';
   $('hPass').placeholder=c.passSet?'Unchanged':'At least 8 characters';
-  hDevs=c.devices.map(d=>({s:d.s,name:d.name,node:d.node,type:d.type,min:d.min||0,at:d.at||''}));
+  hDevs=c.devices.map(d=>({s:d.s,name:d.name,node:d.node,type:d.type,min:d.min||0,demo:!!d.demo,at:d.at||''}));
   hSaved={on:c.on,user:c.user,step:c.step||200,kuser:c.kuser||'',devices:hDevs.map(d=>({...d}))};
   hState={}; (c.hs||[]).forEach(x=>hState[x[0]]=x); hDraw();
 }
@@ -564,7 +570,7 @@ function saveMax(){
     }catch(e){ $('maxNote').textContent='Not saved: no answer from the device.'; }
   },700);
 }
-async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; showCols(d); }catch(e){} }
+async function loadDeck(){ try{ const d=await (await fetch('/api/settings/deck')).json(); $('maxBright').value=d.maxBright; $('corner').value=d.corner; $('sugNames').checked=d.names; showCols(d); }catch(e){} }
 // Key colours: shown on the deck while choosing (one request at a time, then the newest), saved when done.
 let colDefs=[], colBusy=false, colNext=null;
 function showCols(d){
@@ -591,6 +597,12 @@ async function postCols(d,live){
     if(!live&&!colNext){ showCols(a); $('deckNote').textContent='Saved.'; setTimeout(()=>$('deckNote').textContent='',2500); }
   }catch(e){ $('deckNote').textContent='Not saved: no answer from the device.'; }
   colBusy=false; if(colNext){ const n=colNext; colNext=null; postCols(n.d,n.live); }
+}
+async function setSugNames(){
+  const c=$('sugNames'), on=c.checked;
+  try{ const r=await fetch('/api/settings/deck',{method:'POST',body:new URLSearchParams({names:on?'1':'0'})}); if(!r.ok) throw 0;
+    c.checked=(await r.json()).names; $('deckNote').textContent='Saved.'; setTimeout(()=>$('deckNote').textContent='',2500);
+  }catch(e){ c.checked=!on; $('deckNote').textContent='Not saved: no answer from the device.'; }
 }
 let deckT=null;
 function saveDeck(){
@@ -634,21 +646,28 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
 
   <div class="card toolbar" id="toolbar">
     <div class="seg modeseg" id="modeSeg">
-      <button data-m="live" onclick="setMode('live')">Live</button><button data-m="edit" onclick="setMode('edit')">Edit a preset</button>
+      <button data-m="live" onclick="setMode('live')">Live</button><button data-m="edit" onclick="setMode('edit')">Edit a key</button>
     </div>
     <div class="tb-row" id="tbLive">
       <button class="touch-button secondary" id="saveToBtn" data-dirty="off" onclick="pickStart()">Save faders to a preset…</button>
     </div>
     <div class="tb-row" id="tbEdit" style="display:none">
       <span class="tb-what" id="edWhat"></span>
-      <select id="edPick" onchange="pickEdit()" style="max-width:220px" title="Presets not on the deck (above 16) are here too"></select>
+      <select id="edPick" onchange="pickEdit()" style="max-width:220px" title="Scenes and zones that aren't on a key are here too"></select>
       <button class="touch-button" id="saveBtn" data-dirty="own" onclick="save()" disabled>Save</button>
       <button class="touch-button secondary" id="revertBtn" onclick="revertEdit()" disabled>Revert</button>
     </div>
     <div class="tb-prev" id="tbPrev" style="display:none">
-      <div class="status-item"><span>Preview on stage</span>
+      <div id="typeBox">
+        <div class="seg" id="typeSeg">
+          <button data-t="s" onclick="setType('s')">Scene</button><button data-t="z" onclick="setType('z')">Zone</button><button data-t="h" onclick="setType('h')">House light</button>
+        </div>
+        <p class="hint" id="typeHint"></p>
+        <div class="onkey" id="onKeyRow"><label for="onKey">On this key</label><select id="onKey" onchange="pickOnKey()"></select></div>
+      </div>
+      <div class="status-item" id="prevRow"><span>Preview on stage</span>
         <label class="toggle-switch"><input type="checkbox" id="prev" onchange="setPreview()"><span class="toggle-slider"></span></label></div>
-      <p class="hint">On: the lights (house lights too) follow the preset you're editing, even when you switch presets, until you turn it off. Turning it off or leaving Edit puts them back.</p>
+      <p class="hint" id="prevHint">On: the lights (house lights too) follow the preset you're editing, even when you switch presets, until you turn it off. Turning it off or leaving Edit puts them back.</p>
     </div>
     <div class="tb-row" id="tbUndo" style="display:none">
       <button class="touch-button secondary" id="undoBtn" onclick="undoSave()">Undo save</button>
@@ -666,7 +685,8 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
           <div class="key" id="keyPrev"></div>
           <div class="form-group" style="flex:1">
             <label for="name">Name (shown on the deck key)</label>
-            <input type="text" id="name" maxlength="24" autocomplete="off">
+            <div style="display:flex;flex-wrap:wrap;gap:8px"><input type="text" id="name" maxlength="24" autocomplete="off" style="flex:1 1 200px;min-width:0">
+              <button class="touch-button secondary" id="sugBtn" onclick="suggestName()" title="A name from the lights that are on" style="margin:0">Suggest</button></div>
           </div>
         </div>
         <div class="form-group">
@@ -678,10 +698,6 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
           <label class="row" id="opRow" style="justify-content:space-between;cursor:pointer;margin-top:10px">
             <span>Operators can edit this preset</span>
             <input type="checkbox" id="opEdit" onchange="checkDirty()" style="width:28px;height:28px;flex:none">
-          </label>
-          <label class="row" id="zoneRow" style="justify-content:space-between;cursor:pointer;margin-top:10px">
-            <span>Zone (a tap adds it to what's playing; off: a tap plays it alone, as a scene)</span>
-            <input type="checkbox" id="zoneEdit" onchange="zoneSet()" style="width:28px;height:28px;flex:none">
           </label>
         </div>
         <div>
@@ -703,6 +719,15 @@ const char PRESETS_PAGE[] PROGMEM = PAGE_HEAD("Lights - " APP_NAME) R"rawliteral
     <p class="hint" id="hEdHint"></p>
     <div class="hrows" id="hEdRows"></div>
   </div>
+  <div class="card house" id="keyLights" style="display:none">
+    <h2>House lights on this key</h2>
+    <p class="hint" id="klHint"></p>
+    <div class="tiles" id="klTiles"></div>
+  </div>
+  <div class="card" id="delCard" style="display:none">
+    <button class="touch-button danger" id="delBtn" data-dirty="off" onclick="deletePreset()">Delete</button>
+    <p class="hint" id="delHint"></p>
+  </div>
 </div>
 <script src="/faders.js?v=)rawliteral" FW_VERSION R"rawliteral("></script>
 <script>
@@ -710,7 +735,22 @@ const $=id=>document.getElementById(id);
 const esc=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML;};
 async function post(url,data){return fetch(url,{method:'POST',body:new URLSearchParams(data)});}
 let data=null, ws=null, mode='live', picking=false;
-let ed=null;                 // preset being edited: {n, orig:{...}, vals:[16]}
+// The key being edited: {k: key 0-23 (-1: a preset that isn't on one), type: 's'cene, 'z'one, 'h'ouse
+// lights or '' (empty), kt/kn/kl: its type, preset and lights as saved, lights:[slots],
+// n: the preset (0 = none), orig:{...}, vals:[16], house:[...]}
+let ed=null;
+const edP=()=>!!(ed&&ed.n&&(ed.type=='s'||ed.type=='z'));     // a preset is being edited
+const isZ=()=>!!ed&&ed.type=='z';
+const hk=k=>!!(data.hkeys>>k&1);                               // key k is for house lights
+const keyOf=n=>data.kmap.findIndex((m,k)=>m==n&&!hk(k));       // where preset n is, -1 = not on a key
+const keyName=k=>'row '+((k>>3)+1)+', key '+((k&7)+1);
+const lightsOn=k=>(data.hdev||[]).filter(d=>d.key==k+1);
+// A new one goes by this until it's saved, not by its number in the store.
+const newName=t=>t=='z'?'New zone':'New scene';
+function edName(){
+  if(edP()) return ed.fresh?newName(ed.type):data.presets[ed.n-1].name;
+  return ed.type=='h'&&ed.lights.length?ed.lights.map(x=>((data.hdev||[]).find(d=>d.s==x)||{}).name||'').join(' + '):ed.type=='h'?'House light key':'Empty key';
+}
 let pending={}, snapshot=null, touched=[];
 // One set of faders: Live shows the stage, Edit shows the preset being edited.
 const strips=Strips($('faders'),$('layout'),(i,v)=>{
@@ -732,7 +772,7 @@ let built='';
 function labels(){ return data.settings.names.slice(0,data.settings.count||16).map((nm,i)=>({ch:data.settings.first+i,name:nm})); }
 function lockedOut(){ return data.locked&&data.role!='admin'; }
 function canEdit(){ return data.presets.some(s=>s.edit||s.hedit)&&!lockedOut(); }
-const offOnly=()=>ed&&ed.n==1;   // Off: only its house lights can be edited
+const offOnly=()=>!!ed&&ed.n==1;   // Off: only its house lights can be edited
 
 // ---- the deck ----
 // 8 x 4 keys on two pages, as the deck: each key's role comes with its face
@@ -746,7 +786,7 @@ function face(i,k){
   const f=data.faces&&data.faces[i];
   if(!f) return {html:esc(OTHER[k]||''),style:''};
   const lines=f[0].replace(/ -(\n|$)/,' −$1').replace(/ \+(\n|$)/,' +$1').replace(/^Lights >$/,'Lights ▸').replace(/^< Presets$/,'◂ Presets').split('\n');
-  return {html:esc(lines[0])+(lines.length>1?'<small>'+lines.slice(1).map(esc).join(' ')+'</small>':''),
+  return {html:esc(lines[0]).replace(/\+(?=\S)/g,'+<wbr>')+(lines.length>1?'<small>'+lines.slice(1).map(esc).join(' ')+'</small>':''),
           style:`background:${f[1]};color:${f[2]};border-color:${f[1]=='#000000'?'#2a2f36':f[1]}`};
 }
 // Update only the keys that changed, in place. Rebuilding the grid (or swapping
@@ -791,11 +831,14 @@ function render(){
     if(k=='s'){
       const s=data.presets[arg-1];
       const ok=picking?s.edit:(s.edit||s.hedit);
-      const cls=['dkey',choosing?(ok?'can':'no')+(f[2]=='#000000'?' lit':''):'',mode=='edit'&&ed&&ed.n==s.n?'cur':''].join(' ');
+      const cls=['dkey',choosing?(ok?'can':'no')+(f[2]=='#000000'?' lit':''):'',mode=='edit'&&ed&&ed.k==i?'cur':''].join(' ');
       const title=choosing?(ok?(picking?'Save here':s.edit?'Edit':'House lights only'):s.n==1?'Fixed':'Admin only'):s.zone?'Add or take out':'Play';
-      return `<button class="${cls}" style="${fc.style}" onclick="keyTap(${s.n})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
+      return `<button class="${cls}" style="${fc.style}" onclick="keyTap(${s.n},${i})" onpointerdown="keyDown(${s.n})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${title}">${esc(s.name)}</button>`;
     }
     if(k=='c') return `<button class="dkey light" style="${fc.style}" onclick="fnKey('k=${arg}')" title="On or off">${fc.html}</button>`;
+    // Edit: the admin can change any key of rows 1-3 (on page 2 only row 3 is the same as on page 1).
+    if(mode=='edit'&&!picking&&(k=='h'||!k)&&data.role=='admin'&&(i<16?!data.page:i<24))
+      return `<button class="dkey light can${f[2]=='#000000'?' lit':''}${ed&&ed.k==i?' cur':''}" style="${fc.style}" onclick="chooseKey(${i})" title="Edit">${fc.html}</button>`;
     if(k=='h') return f[0]?`<button class="dkey light${f[5]?' pinned':''}" style="${fc.style}" onclick="houseKey(${arg})" onpointerdown="houseDown(${arg})" onpointerup="keyUp()" onpointerleave="keyUp()" oncontextmenu="return false" title="${f[5]?'On or off. Pinned: presets leave it alone. Hold to unpin':'On or off. Hold to pin it: presets then leave it alone'}">${fc.html}</button>`
                           :`<button class="dkey other" disabled></button>`;
     if(k=='pg') return `<button class="dkey fn page" style="${fc.style}" onclick="pageKey()" title="Other deck page">${fc.html}</button>`;
@@ -825,11 +868,11 @@ function keyDown(n){
   lpTimer=setTimeout(()=>{ lpDone=true; if(ws&&ws.readyState===1) ws.send('c='+n); if(navigator.vibrate) navigator.vibrate(25); },500);
 }
 function keyUp(){ clearTimeout(lpTimer); }
-function keyTap(n){
+function keyTap(n,i){
   if(lpDone){ lpDone=false; return; }          // that was a long-press
   const s=data.presets[n-1];
   if(picking){ if(s.edit) saveInto(n); return; }
-  if(mode=='edit'){ if(s.edit||s.hedit) choose(n); return; }
+  if(mode=='edit'){ if(s.edit||s.hedit) chooseKey(i); return; }
   if(data.mode=='console'||lockedOut()) return;
   if(s.zone){ if(ws&&ws.readyState===1) ws.send('c='+n); return; }   // a zone: add it to what's playing, or take it out
   recall(n);
@@ -861,7 +904,7 @@ function lockKey(){
 }
 async function recall(n){
   if(ws&&ws.readyState===1){ ws.send('r='+n); return; }
-  const r=await post('/api/presets/recall',{n}); if(r.ok){ data=await r.json(); render(); }
+  const r=await post('/api/presets/recall',{n}); if(r.ok){ data=keep(await r.json()); render(); }
 }
 let noteT=null;
 function note(t){ $('edNote').textContent=t; clearTimeout(noteT); noteT=setTimeout(()=>$('edNote').textContent='',4000); }
@@ -869,7 +912,7 @@ function note(t){ $('edNote').textContent=t; clearTimeout(noteT); noteT=setTimeo
 // ---- toolbar: Live / Edit, and saving the faders into a preset ----
 function setMode(m){
   if(m==mode) return;
-  if(mode=='edit'&&isDirty()&&!confirm('Discard your unsaved changes to "'+data.presets[ed.n-1].name+'"?')){ return; }
+  if(mode=='edit'&&!discardOk()) return;
   if(mode=='edit') stopEdit();
   pickEnd(true);
   mode=m;
@@ -890,11 +933,71 @@ function renderTools(){
   const u=data.undo&&data.presets[data.undo-1];
   $('tbUndo').style.display=u&&u.edit&&!picking?'':'none';
   if(u) $('undoBtn').textContent='Undo save of "'+u.name+'"';
-  if(ed) $('edWhat').innerHTML='Editing <b>'+esc(data.presets[ed.n-1].name)+'</b>'+'<small>Tap another preset on the deck, or pick one here.</small>';
-  // Every preset, also those the deck doesn't show (above 16).
-  const opts='<option value="">Edit another…</option>'+data.presets.filter(x=>x.edit||x.hedit)
-    .map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}${x.zone?' (zone)':''}</option>`).join('');
+  if(ed) $('edWhat').innerHTML='Editing <b>'+esc(edName())+'</b><small>'+(ed.k<0?'Not on a key. To put it on one, tap that key and pick it there.':'On '+keyName(ed.k)+'. Tap another key on the deck, or pick one here.')+'</small>';
+  // Every scene and zone, also those that aren't on a key.
+  const opts='<option value="">Edit another…</option>'+data.presets.filter(x=>(x.edit||x.hedit)&&(!x.free||keyOf(x.n)>=0))
+    .map(x=>`<option value="${x.n}">${esc(x.name)}${x.zone?' (zone)':''}${keyOf(x.n)<0?' · not on a key':''}</option>`).join('');
   if($('edPick').innerHTML!==opts) $('edPick').innerHTML=opts;
+  if(ed) renderType();
+}
+// What the key is: one tap switches the page below to that kind.
+function renderType(){
+  const adm=data.role=='admin', p=edP();
+  $('typeBox').style.display=adm&&ed.n!=1?'':'none';
+  document.querySelectorAll('#typeSeg button').forEach(b=>{ b.className=b.dataset.t==ed.type?'on':''; b.disabled=b.dataset.t=='h'&&ed.k<0; b.style.opacity=b.disabled?.4:''; });
+  $('typeHint').textContent=ed.type=='s'?'A tap plays it alone.':ed.type=='z'?'A tap adds it to what\'s playing, or takes it out.':ed.type=='h'?'A tap switches the lights chosen below.':'This key is empty. Choose what it\'s for.';
+  $('onKeyRow').style.display=p&&ed.k>=0?'':'none';
+  $('prevRow').style.display=$('prevHint').style.display=p||ed.n==1?'':'none';
+  if(p&&ed.k>=0){
+    const cur=data.presets[ed.n-1], nw=freePreset();
+    const opt=(x,t)=>`<option value="${x.n}"${x.n==ed.n?' selected':''}>${t}</option>`;
+    const o=data.presets.filter(x=>x.n>1&&(x.n==ed.n||!x.free||keyOf(x.n)>=0)).map(x=>{
+      const k=keyOf(x.n);
+      return opt(x,x.n==ed.n?esc(edName())+(x.zone&&!ed.fresh?' (zone)':''):esc(x.name)+(x.zone?' (zone)':'')+(k<0?' · not on a key':' · swap with '+keyName(k))); }).join('')+
+      (nw&&nw!=ed.n&&!(cur.free&&keyOf(ed.n)!=ed.k)?`<option value="${nw}">${newName(ed.type)}</option>`:'');
+    if($('onKey').innerHTML!==o) $('onKey').innerHTML=o;
+    $('onKey').value=ed.n;
+  }
+  const del=p&&adm&&ed.n>1&&(!data.presets[ed.n-1].free||keyOf(ed.n)>=0);
+  $('delCard').style.display=del?'':'none';
+  if(del){ const z=data.presets[ed.n-1].zone?'zone':'scene';
+    $('delBtn').textContent='Delete this '+z; $('delHint').textContent='Its key is empty afterwards. To only take it off its key, put something else there: the '+z+' stays saved.'; }
+}
+function freePreset(){ const x=data.presets.find(x=>x.free&&!data.kmap.includes(x.n)); return x?x.n:0; }
+function discardOk(){ return !isDirty()||confirm('Discard your unsaved changes to "'+edName()+'"?'); }
+function setType(t){
+  if(!ed||t==ed.type) return;
+  if(t=='h'){ previewOff(); ed.type='h'; if(!ed.lights.length) ed.lights=lightsOn(ed.k).map(d=>d.s); }   // the ones it had before
+  else {
+    if(!ed.n){                       // the one that was on this key before, else a new one
+      const o=data.presets[data.kmap[ed.k]-1], n=o&&(o.free||o.zone==(t=='z'))?o.n:freePreset();
+      if(!n){ note('All '+data.presets.length+' scenes and zones are in use. Delete one first.'); return; }
+      loadPreset(n,t);
+    }
+    if(ed.fresh){
+      if($('name').value==newName(ed.type)){ $('name').value=newName(t); updateKey(); }
+      ed.orig.name=newName(t); ed.orig.zone=t=='z';
+    }
+    const was=isZ(); ed.type=t;
+    if(was!=isZ()||(isZ()&&ed.house.some(x=>x[0]))) zoneSet();
+  }
+  render(); fillFaders();
+}
+function previewOff(){ if($('prev').checked){ $('prev').checked=false; setPreview(); } }
+// Another scene or zone for this key; it's put there on Save.
+function pickOnKey(){
+  const n=+$('onKey').value; if(!n||n==ed.n) return;
+  if(presetDirty()&&!confirm('Discard your unsaved changes to "'+edName()+'"?')){ $('onKey').value=ed.n; return; }
+  const t=ed.type; loadPreset(n,t); ed.type=data.presets[n-1].free?t:data.presets[n-1].zone?'z':'s';
+  if($('prev').checked){ sendLevels(ed.vals); hPreview(); }
+  render(); fillFaders();
+}
+async function deletePreset(){
+  const s=data.presets[ed.n-1], k=ed.k, kn=keyOf(s.n);
+  if(!confirm('Delete "'+s.name+'"? '+(kn<0?'':'Its key will be empty. ')+'This can\'t be undone.')) return;
+  const r=await post('/api/presets/delete',{n:s.n});
+  if(!r.ok){ note(await r.text()); return; }
+  previewOff(); ed=null; data=keep(await r.json()); openKey(k<0?0:k,k<0?1:0,true); render(); note('"'+s.name+'" is deleted.');
 }
 function pickEdit(){ const n=+$('edPick').value; $('edPick').value=''; if(n) choose(n); }
 function pickStart(){ if(picking){ pickEnd(); return; } picking=true; render(); }
@@ -908,7 +1011,7 @@ async function saveInto(n){
   const r=await post('/api/presets/save',d);
   picking=false;
   if(!r.ok){ note(await r.text()); render(); return; }
-  data=await r.json(); render(); note('Saved the faders into "'+s.name+'".');
+  data=keep(await r.json()); render(); note('Saved the faders into "'+s.name+'".');
 }
 
 // ---- the faders ----
@@ -916,14 +1019,16 @@ let shown='';
 function renderFaders(){
   const key=JSON.stringify(labels());
   if(key!==built){ strips.build(labels()); built=key; shown=''; }
-  const what=mode+(ed?ed.n:'');
+  const what=mode+(ed?ed.k+'/'+ed.n:'');
   if(what!==shown){ shown=what; fillFaders(); }
   const con=data.mode=='console', lo=lockedOut();
   const edit=mode=='edit'&&ed;
   $('fadersCard').classList.toggle('edit-mode',!!edit);
+  $('fadersCard').style.display=edit&&!edP()?'none':'';
+  if(edit&&!edP()){ checkDirty(); return; }
   $('edOpts').style.display=edit?'':'none';
   if(edit){
-    $('fTitle').textContent='Editing: '+data.presets[ed.n-1].name;
+    $('fTitle').textContent='Editing: '+edName();
     $('fHint').textContent=offOnly()?'Off keeps every channel at 0: only what it does to the house lights can be changed (below).':
       $('prev').checked?'Preview is on: the lights follow these faders.':'The stage doesn\'t change while you edit. Save keeps the changes; Revert goes back to the saved preset.';
     for(let i=0;i<data.settings.count;i++) strips.lock(i,offOnly());
@@ -942,7 +1047,7 @@ function renderFaders(){
   checkDirty();
 }
 function fillFaders(){
-  if(mode=='edit'&&ed) ed.vals.forEach((v,i)=>strips.set(i,v));
+  if(mode=='edit'&&ed) (ed.vals||[]).forEach((v,i)=>strips.set(i,v));
   else showStage(true);
 }
 function showStage(all){
@@ -953,29 +1058,39 @@ function showStage(all){
 }
 
 // ---- editing a preset ----
-function choose(n,quiet){
-  if(ed&&ed.n==n) return;
-  if(ed&&!quiet&&isDirty()&&!confirm('Discard your unsaved changes to "'+data.presets[ed.n-1].name+'"?')) return;
+// Edit preset n, on its key if it has one; or key k (0-23), whatever it's for.
+function choose(n,quiet){ openKey(keyOf(n),n,quiet); }
+function chooseKey(k){ openKey(k,0); }
+function openKey(k,n,quiet){
+  if(k>=0) n=hk(k)?0:data.kmap[k];
+  if(ed&&ed.k==k&&(k>=0||ed.n==n)) return;
+  if(ed&&!quiet&&!discardOk()) return;
+  if(!n) previewOff();
   if(ed) stopEdit(true);      // a preview carries on to this preset
-  const s=data.presets[n-1];
-  ed={n,orig:{name:s.name,fade:s.fade==null?'':String(s.fade),op:s.op,zone:!!s.zone,levels:s.levels.slice(),house:JSON.stringify(s.house||[])},
-      vals:s.levels.slice(),house:(s.house||[]).map(x=>x.slice())};
-  $('name').value=s.name; $('fadeT').value=ed.orig.fade;
-  $('fadeHint').textContent='Blank = default ('+data.settings.fade.toFixed(1)+' s).';
-  $('fadeT').placeholder=data.settings.fade.toFixed(1);
-  $('opRow').style.display=data.role=='admin'?'':'none'; $('opEdit').checked=s.op;
-  $('zoneRow').style.display=data.role=='admin'&&n>1?'':'none'; $('zoneEdit').checked=!!s.zone;
-  $('copyFrom').innerHTML='<option value="">'+((data.hdev||[]).length?'Copy levels and house lights from…':'Copy levels from…')+'</option>'+
-    data.presets.filter(x=>x.n!=n).map(x=>`<option value="${x.n}">${x.n}. ${esc(x.name)}</option>`).join('');
+  const kl=k>=0&&hk(k)?lightsOn(k).map(d=>d.s):[];
+  ed={k,n:0,type:k>=0&&hk(k)?'h':'',kt:k>=0&&hk(k)?'h':n?'p':'',kn:n,kl,lights:kl.slice(),house:[]};
+  if(n){ loadPreset(n); ed.type=data.presets[n-1].zone?'z':'s'; }
   pending={};
-  if($('prev').checked){      // Preview on stays on: this preset goes on stage now
+  if(n&&$('prev').checked){      // Preview on stays on: this preset goes on stage now
     if(!snapshot) snapshot=(data.stage||ed.vals).slice();
     if(!hSnap) hSnap={};
     sendLevels(ed.vals); hPreview();
   }
-  updateKey();
   if(!quiet) render();
   if(mode=='edit') fillFaders();
+}
+// Preset n into the editor's fields.
+function loadPreset(n,t){
+  const s=data.presets[n-1], fresh=!!s.free&&keyOf(n)<0, name=fresh?newName(t):s.name;
+  Object.assign(ed,{n,fresh,hkeep:null,orig:{name,fade:s.fade==null?'':String(s.fade),op:s.op,zone:fresh?t=='z':!!s.zone,levels:s.levels.slice(),house:JSON.stringify(s.house||[])},
+      vals:s.levels.slice(),house:(s.house||[]).map(x=>x.slice())});
+  $('name').value=name; $('sugBtn').style.display=data.names&&n>1?'':'none'; $('fadeT').value=ed.orig.fade;
+  $('fadeHint').textContent='Blank = default ('+data.settings.fade.toFixed(1)+' s).';
+  $('fadeT').placeholder=data.settings.fade.toFixed(1);
+  $('opRow').style.display=data.role=='admin'?'':'none'; $('opEdit').checked=s.op;
+  $('copyFrom').innerHTML='<option value="">'+((data.hdev||[]).length?'Copy levels and house lights from…':'Copy levels from…')+'</option>'+
+    data.presets.filter(x=>x.n!=n&&!x.free).map(x=>`<option value="${x.n}">${esc(x.name)}</option>`).join('');
+  updateKey();
 }
 // keep: moving to another preset with Preview on (the stage isn't put back yet).
 function stopEdit(keep){
@@ -986,26 +1101,39 @@ function stopEdit(keep){
   ed=null;
 }
 // Unsaved = anything differs from the saved preset (moving a fader and back isn't a change).
-function isDirty(){
-  if(!ed) return false;
+function presetDirty(){
+  if(!edP()&&!offOnly()) return false;
   const o=ed.orig;
   return $('name').value!==o.name || $('fadeT').value!==o.fade ||
-    (data.role=='admin'&&$('opEdit').checked!==o.op) || (data.role=='admin'&&ed.n>1&&$('zoneEdit').checked!==o.zone) ||
+    (data.role=='admin'&&$('opEdit').checked!==o.op) || (data.role=='admin'&&ed.n>1&&isZ()!==o.zone) ||
     ed.vals.some((v,i)=>v!==o.levels[i]) ||
     JSON.stringify(ed.house)!==o.house;
 }
+// The key itself: something else is on it than what's saved.
+function keyDirty(){
+  if(!ed||ed.k<0||!ed.type) return false;
+  if(ed.type=='h') return ed.kt!='h'||ed.lights.slice().sort().join()!==ed.kl.slice().sort().join();
+  return ed.kt!='p'||ed.kn!=ed.n;
+}
+function isDirty(){ return !!ed&&(keyDirty()||presetDirty()); }
 // Save and Revert only work when something differs from the saved preset.
 function checkDirty(){ const d=isDirty(); $('dirty').style.display=d?'':'none'; $('saveBtn').disabled=!d; $('revertBtn').disabled=!d; }
 function updateKey(){ $('keyPrev').textContent=$('name').value||' '; }
 $('name').oninput=()=>{ updateKey(); checkDirty(); };
 $('fadeT').oninput=checkDirty;
+async function suggestName(){
+  const e=ed, r=await post('/api/presets/suggest',{n:ed.n,levels:ed.vals.join(','),house:ed.house.map(x=>x[0]+':'+x[1]).join(',')});
+  const t=await r.text(); if(ed!==e) return;
+  if(!r.ok||!t){ note(r.ok?'No name to suggest: no lights are on in it.':t); return; }
+  $('name').value=t; updateKey(); checkDirty();
+}
 function setLevels(lv){ ed.vals=lv.slice(); fillFaders(); checkDirty(); if($('prev').checked) sendLevels(lv); }
 function sendLevels(lv){ lv.forEach((v,i)=>pending[data.settings.first+i]=Math.min(v,255)); }
 function capture(){ setLevels(data.raw||data.stage); note('Copied the levels on stage now (brightness included).'); }
 function copyFrom(){             // levels and house lights (as that preset has them)
   const n=+$('copyFrom').value; if(!n) return;
   const src=data.presets[n-1];
-  if(!$('zoneEdit').checked&&src.house&&src.house.length&&(data.hdev||[]).length){ ed.house=src.house.map(x=>x.slice()); renderHouseEd(); hPreview(); }
+  if(!isZ()&&src.house&&src.house.length&&(data.hdev||[]).length){ ed.house=src.house.map(x=>x.slice()); renderHouseEd(); hPreview(); }
   setLevels(src.levels); $('copyFrom').value='';
 }
 function setPreview(){
@@ -1016,28 +1144,37 @@ function setPreview(){
   } else { if(snapshot){ sendLevels(snapshot); snapshot=null; } hRestore(); }
   renderFaders();
 }
-function revertEdit(){ if(!ed||!isDirty()) return; const n=ed.n; stopEdit(true); choose(n,true); render(); note('Back to the saved preset.'); }
+function revertEdit(){ if(!ed||!isDirty()) return; const k=ed.k, n=ed.n; stopEdit(true); openKey(k,n,true); render(); fillFaders(); note('Back to what was saved.'); }
+// A reply without the deck's keys and house lights: they haven't changed.
+function keep(d){ return d.kmap?d:{kmap:data.kmap,hkeys:data.hkeys,hdev:data.hdev,hs:data.hs,faces:data.faces,page:data.page,hstep:data.hstep,...d}; }
 async function undoSave(){
   const u=data.presets[data.undo-1]; if(!u) return;
   if(ed&&ed.n==u.n&&isDirty()&&!confirm('Discard your unsaved changes to "'+u.name+'" and undo its last save?')) return;
   const r=await post('/api/presets/undo',{});
   if(!r.ok){ note(await r.text()); return; }
-  const n=ed&&ed.n, st=data.stage; if(ed) stopEdit(true);
-  data=await r.json(); data.stage=data.stage||st; if(n) choose(n,true); render(); note('Undone: "'+data.presets[u.n-1].name+'" is back as it was before its last save.');
+  const n=ed&&ed.n, k=ed&&ed.k, st=data.stage; if(ed) stopEdit(true);
+  data=await r.json(); data=keep(data); data.stage=data.stage||st; if(k!=null&&k!==false) openKey(k,n,true); render(); note('Undone: "'+data.presets[u.n-1].name+'" is back as it was before its last save.');
 }
 async function save(){
-  if(!ed) return;
-  const d={n:ed.n,name:$('name').value,levels:ed.vals.join(','),fade:$('fadeT').value};
-  if(ed.house.length) d.house=ed.house.map(x=>x[0]+':'+x[1]).join(',');
-  if($('prev').checked) d.activate='1';      // previewed on stage: it becomes the active preset
-  if(data.role=='admin') d.op=$('opEdit').checked?'1':'0';
-  if(data.role=='admin'&&ed.n>1) d.zone=$('zoneEdit').checked?'1':'0';
-  const r=await post('/api/presets/save',d);
+  if(!ed||!ed.type) return;
+  const k=ed.k, n=ed.n, st=data.stage;
+  let r;
+  if(ed.type=='h') r=await post('/api/deck/keys',{key:k+1,lights:ed.lights.join(',')});
+  else {
+    const d={n,name:$('name').value,levels:ed.vals.join(','),fade:$('fadeT').value};
+    if(ed.house.length) d.house=ed.house.map(x=>x[0]+':'+x[1]).join(',');
+    if($('prev').checked) d.activate='1';      // previewed on stage: it becomes the active preset
+    if(data.role=='admin') d.op=$('opEdit').checked?'1':'0';
+    if(data.role=='admin'&&n>1) d.zone=isZ()?'1':'0';
+    if(data.role=='admin'&&keyDirty()) d.key=k+1;
+    r=await post('/api/presets/save',d);
+  }
   if(!r.ok){ note(await r.text()); return; }
   // Previewed: it's now the active preset on stage, so turning Preview off later
   // leaves it there (nothing to put back); Preview itself stays on.
-  const n=ed.n, st=data.stage; if($('prev').checked){ snapshot=null; hSnap=null; } ed=null;
-  data=await r.json(); data.stage=data.stage||st; choose(n,true); render(); note('Preset '+n+' saved.');
+  const what=ed.type=='h'?'Key saved.':'"'+$('name').value+'" saved.';
+  if($('prev').checked){ snapshot=null; hSnap=null; } ed=null;
+  data=keep(await r.json()); data.stage=data.stage||st; openKey(k,n,true); render(); note(what);
 }
 
 // ---- house lights: network wall dimmers and switches ----
@@ -1053,7 +1190,10 @@ function hTap(s,v){ if(ws&&ws.readyState===1) ws.send('h'+s+'='+v); }
 function renderHouse(){
   const devs=data.hdev||[], edit=mode=='edit'&&!!ed;
   $('houseCard').style.display=devs.length&&!edit?'':'none';
-  $('houseEd').style.display=devs.length&&edit?'':'none';
+  $('houseEd').style.display=devs.length&&edit&&(edP()||offOnly())?'':'none';
+  if(!edit||!edP()) $('delCard').style.display='none';
+  $('keyLights').style.display=edit&&ed.type=='h'?'':'none';
+  if(edit&&ed.type=='h') renderKeyLights();
   if(!devs.length) return;
   $('houseCard').classList.toggle('folded',hHidden); $('hHide').textContent=hHidden?'Show':'Hide';
   const key=JSON.stringify(devs);
@@ -1069,13 +1209,26 @@ function renderHouse(){
   });
   hTileHtml=morph($('hTiles'),devs.filter(d=>d.type!='dimmer').map(d=>{
     const st=hLive(d.s), ol=!!(st&&st[1]), on=ol&&!!st[2];
-    return `<button class="tile${!ol?' off-line':on?' on':''}"${!ol||lo?' disabled':''} onclick="hTap(${d.s},${on?0:1})">${esc(d.name)}<small>${!ol?'Offline':on?'On':'Off'}</small></button>`;
+    return `<button class="tile${!ol?' off-line':on?' on':''}"${!ol||lo?' disabled':''} onclick="hTap(${d.s},${on?0:1})">${esc(d.name)}<small>${!ol?'Offline':on?'On':'Off'}${d.demo?' (demo)':''}</small></button>`;
   }),hTileHtml);
-  if(edit) renderHouseEd();
+  if(edit&&ed.n) renderHouseEd();
 }
+// A house light key: which lights it switches.
+let klHtml=[];
+function renderKeyLights(){
+  const devs=data.hdev||[];
+  $('klHint').innerHTML=devs.length?'Tap the lights for this key. Several on one key switch together, and a light that\'s on another key moves here. Names, and adding lights: <a href="/settings">Settings</a> &gt; House lights.':
+    'No house lights yet, or they\'re turned off: see <a href="/settings">Settings</a> &gt; House lights.';
+  klHtml=morph($('klTiles'),devs.map(d=>{
+    const on=ed.lights.includes(d.s), k=d.key-1;
+    const at=on?(k==ed.k&&ed.kt=='h'?'On this key':k>=0&&hk(k)&&k!=ed.k?'Moves here from '+keyName(k):'On this key'):k>=0&&hk(k)&&k!=ed.k?'On '+keyName(k):'Not on a key';
+    return `<button class="tile${on?' on':''}" onclick="klTap(${d.s})">${esc(d.name)}<small>${at}</small></button>`;
+  }),klHtml);
+}
+function klTap(s){ ed.lights=ed.lights.includes(s)?ed.lights.filter(x=>x!=s):[...ed.lights,s]; checkDirty(); render(); }
 // Edit a preset: Leave / Off / On (dimmers: Level, with a fader) for each light.
 function renderHouseEd(){
-  const z=$('zoneEdit').checked;          // a zone leaves them all alone
+  const z=isZ();          // a zone leaves them all alone
   $('hEdHint').textContent=z?'A zone only sets stage lights: it leaves the house lights as they are.':'Leave = recalling this preset doesn\'t touch that light. Lights −/+ also dims the dimmers it turns on.';
   hEdHtml=morph($('hEdRows'),(data.hdev||[]).map(d=>{
     const h=ed.house[d.s]||[0,0], dim=d.type=='dimmer';
@@ -1084,9 +1237,9 @@ function renderHouseEd(){
     return `<div class="hrow"><span class="hn">${esc(d.name)}</span><div class="seg">${seg}</div>${lv}</div>`;
   }),hEdHtml);
 }
-// Zone ticked: every house light to Leave; unticked again: back as they were.
+// Changed to a zone: every house light to Leave; back to a scene: as they were.
 function zoneSet(){
-  if($('zoneEdit').checked){ ed.hkeep=ed.house; ed.house=ed.house.map(()=>[0,0]); }
+  if(isZ()){ ed.hkeep=ed.house; ed.house=ed.house.map(()=>[0,0]); }
   else if(ed.hkeep){ ed.house=ed.hkeep; ed.hkeep=null; }
   checkDirty(); renderHouseEd(); hPreview();
 }
@@ -1100,14 +1253,14 @@ function hSetLevel(s,v){ ed.house[s][1]=+v; $('hv'+s).textContent=Math.round(v/2
 // each light was before the preview changed it, to put it back afterwards.
 let hSnap=null;
 function hPreview(){
-  if(!hSnap||!ed||!$('prev').checked) return;
+  if(!hSnap||!ed||!ed.n||!$('prev').checked) return;
   (data.hdev||[]).forEach(d=>{
     const h=ed.house[d.s]; if(!h) return;
     if(!(d.s in hSnap)){
       if(h[0]==0) return;                     // Leave: not touched
       const st=hLive(d.s); hSnap[d.s]=st&&st[1]&&st[2]?(d.type=='dimmer'?st[3]:1):0;
     }
-    hPending[d.s]=h[0]==0?hSnap[d.s]:h[0]==1?0:d.type=='dimmer'?(h[1]||255):1;
+    hPending[d.s]=h[0]==0?hSnap[d.s]:h[0]==1?0:d.type=='dimmer'?Math.min(h[1]||255,255):1;
   });
 }
 function hRestore(){ if(hSnap) for(const s in hSnap) hPending[s]=hSnap[s]; hSnap=null; }
@@ -1125,7 +1278,7 @@ setInterval(()=>{
   for(const s in hPending){ ws.send('h'+s+'='+hPending[s]); delete hPending[s]; sent=true; }
   if(sent) hLastSend=Date.now();
 },50);
-async function load(){ try{ data=await (await fetch('/api/presets')).json(); if(ed&&!data.presets[ed.n-1].edit&&!data.presets[ed.n-1].hedit) stopEdit(); render(); }catch(e){} }
+async function load(){ try{ data=keep(await (await fetch('/api/presets')).json()); if(ed&&ed.n&&!data.presets[ed.n-1].edit&&!data.presets[ed.n-1].hedit) stopEdit(); render(); }catch(e){} }
 function connect(){
   ws=new WebSocket('ws://'+location.host+'/ws');
   ws.onopen=()=>lostContact(false);

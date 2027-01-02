@@ -31,6 +31,8 @@ void brightnessStep(int dir);     // +1 / -1 (10 % steps, 10 % to the maximum)
 int  maxBrightness();             // Settings, default 50 %: the brightest Deck + goes
 void setMaxBrightness(int pct);   // lowers the current brightness if it's above
 int  keyCorner();                 // Settings: rounded corners on coloured keys (px, default 10)
+bool suggestNames();              // Settings: offer a name after a save (default on)
+void setSuggestNames(bool on);
 void setKeyCorner(int px);        // redraws every key
 
 // Background colours of keys that aren't lit (Settings), 0xRRGGBB.
@@ -52,12 +54,17 @@ String facesJson();             // all 32, for the web pages
 // Page 0 = presets, 1 = each light. The last key switches pages (on the deck and the web).
 int  page();
 void togglePage();
+// Rows 1-3: which preset is on which key (key 1-24; key 1 is Off). n on another key: the two keys change places.
+String setKeyPreset(int key, int n);
+String setKeyMap(const String &csv);     // all 24 (restore)
+String keyMapJson();
+void presetRemoved(int n);        // deleted: its key is empty
+void saveUndone(int n);           // preset n's last save was undone: a key it was made on is blank again
 int  presetForKey(int k);         // the preset on key k on the page shown, 0 = none
 int  presetForKey(int k, int page);
 void channelTap(int i);           // page 2: DMX channel i (0-based) on at full over what's playing, or off
-void housePin(int i);             // house key i held: presets leave its light alone, or set it again
-void housePin(int i);             // house row key i held: presets leave its light alone, or set it again
-void houseTap(int i);             // house row key i (0-7)
+void housePin(int i);             // house light key i (0-23) held: presets leave its light alone, or set it again
+void houseTap(int i);             // house light key i (0-23)
 
 // Password reset from the deck (off unless an admin allows it): hold Lock +
 // Status (page 1) while switching the device on, ~13 s in all (the deck is read

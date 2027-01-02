@@ -104,9 +104,11 @@ window.addEventListener('load',c6Tick);
 #define WEBUI_RESTORE_APP_JS R"js(
     if(!Array.isArray(b.presets)||!b.settings) throw 'That file isn\'t a backup from this kind of device.';
     let r;
+    // What's on each deck key (before that could be chosen: presets 1-16, then house lights).
+    r=await post('/api/deck/keys',{house:b.deckHouseKeys!=null?b.deckHouseKeys:0xFF0000,map:(b.deckKeys||[...Array(24)].map((x,i)=>i+1)).join(',')}); if(!r.ok) throw r.text;
     if(b.house){                                          // house lights first: presets refer to them
       note('Restoring house lights…');
-      const h=b.house, devs=(h.devices||[]).map(x=>[x.s,x.type,x.node,x.min||0,x.name].join('|')).join('\n');
+      const h=b.house, devs=(h.devices||[]).map(x=>[x.s,x.type,x.node,(x.min||0)+','+(x.key!=null?x.key:-1)+','+(x.demo?1:0),x.name].join('|')).join('\n');
       r=await post('/api/house/config',{on:h.on&&h.pass?'1':'0',user:h.user||'house',pass:h.pass||'',devs,step:h.step||'',
         ...(h.kauth?{kuser:h.kuser||'',khash:h.kauth}:{})});
       if(!r.ok) throw 'House lights: '+r.text;
@@ -128,7 +130,7 @@ window.addEventListener('load',c6Tick);
         ...(sc.house?{house:sc.house.map(x=>x[0]+':'+x[1]).join(',')}:{})});
       if(!r.ok) throw 'Preset '+sc.n+': '+r.text;
     }
-    if(b.deckMaxBright){ const dk={maxBright:b.deckMaxBright}; if(b.deckCorner!=null) dk.corner=b.deckCorner;
+    if(b.deckMaxBright){ const dk={maxBright:b.deckMaxBright}; if(b.deckCorner!=null) dk.corner=b.deckCorner; if(b.deckNames!=null) dk.names=b.deckNames?1:0;
       (b.deckColours||[]).forEach((c,i)=>dk['c'+i]=c);
       r=await post('/api/settings/deck',dk); if(!r.ok) throw r.text; }
     const oh=(b.secrets&&b.secrets.oper)||b.oper;         // the operator password (hash), with the passwords

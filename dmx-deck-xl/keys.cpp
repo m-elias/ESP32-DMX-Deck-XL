@@ -38,7 +38,7 @@ static int textWidth(const String &s) {
   return w;
 }
 
-// Greedy word wrap at spaces, and after hyphens ("dmx-deck" can break as
+// Greedy word wrap at spaces, and after hyphens and + ("dmx-deck" can break as
 // "dmx-" / "deck"). Returns false if a word is too wide or there are too many lines.
 static bool wrapWords(const String &text, int maxLines, String *lines, int &n) {
   n = 0;
@@ -47,8 +47,8 @@ static bool wrapWords(const String &text, int maxLines, String *lines, int &n) {
   size_t from = 0;
   while (from < text.length()) {
     size_t end = from;                            // the piece runs to a space or past a hyphen
-    while (end < text.length() && text[end] != ' ' && !(text[end] == '-' && end > from)) end++;
-    const bool hyphen = end < text.length() && text[end] == '-';
+    while (end < text.length() && text[end] != ' ' && !((text[end] == '-' || text[end] == '+') && end > from)) end++;
+    const bool hyphen = end < text.length() && text[end] != ' ';
     String word = text.substring(from, hyphen ? end + 1 : end);
     from = hyphen ? end + 1 : end + 1;
     if (word.isEmpty() || word == " ") continue;

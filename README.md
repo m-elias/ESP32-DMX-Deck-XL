@@ -166,32 +166,36 @@ Page 2 (Lights):
   <img src="docs/xl-page2-mockup.png" alt="Mock-up of the Stream Deck XL's page 2: each light on its own key" width="480">
 </p>
 
-- **Scenes and zones:** every preset (except Off) is a scene or a zone, ticked in
-  the preset editor (admin). Zones have their own key colour (grey by default, amber
-  when playing); house lights are teal by default, cream when on. A preset's number decides
-  its key: 1 (Off) to 8 on row 1, 9 to 16 on row 2. By default 2–8 are scenes and 9–16 zones,
-  but either kind works on either row. A tap on
+- **Any key of rows 1–3 but Off** can be a scene, a zone or house lights (admin): Lights page, **Edit a
+  key**, tap the key, then Scene, Zone or House light at the top. The mock-up is the layout it starts with.
+  Something you replace stays saved: pick it under **On this key** on any key to have it back. Picking one
+  that's on another key makes the two keys change places. **Delete** (at the bottom) removes a scene or
+  zone for good and empties its key. Up to 30 with Off.
+- **Scenes and zones:** every preset (except Off) is a scene or a zone. Zones have their own key colour (grey by default, amber
+  when playing); house lights are teal by default, cream when on. A tap on
   a scene plays it alone; a tap on a zone adds it to what's playing, or takes it
   out. Combined presets take each channel's highest level, so a zone can bring
   lights up but not dim or turn off what the scene has on.
   A scene remembers the zones it was saved with: their keys light up with it, and a tap takes that
-  zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Presets the deck
-  doesn't show (above 16) can still be edited from the list
-  in **Edit a preset**.
+  zone's lights out (or puts them back). Save a scene again if it was made before v0.16. Those that
+  aren't on a key can still be edited from the list in **Edit a key**.
 - **Each light** (page 2): the DMX channels in use, by their names from Settings
   (or "Ch 1"…). A tap turns the light on over what's playing, at the brightness
   Lights −/+ is at (and it follows them), or off.
-- **House lights** (row 3, both pages): the on/off switches in page order, then
-  all the dimmers together on the last key (named by what their names start with,
-  e.g. "Track"; it shows their level when on). A quick press switches the light when you let go; the dimmers' key
-  turns them all off if any is on, else all on (at the Lights −/+ brightness, at least
-  10 %, and following it).
+- **House lights** (row 3 at first; page 2 shows the same row 3): each key switches the lights chosen
+  for it. Several on one key work together, named by what their names start with, e.g. "Track"; dimmers
+  show their level when on. A quick press switches them when you let go: all off if any is on, else all on
+  (dimmers at the Lights −/+ brightness, at least 10 %, and following it).
+- **Demo house lights:** switch on **Demo** for a light in Settings > House lights and it acts as connected
+  (deck, web page, presets), but nothing is sent to the real one. Its address can be left empty meanwhile.
+  Switch it off and it's the real light again, with its name, key and preset settings.
 - **Zones leave house lights alone:** only scenes and Off control them.
 - **Which house lights a scene controls:** hold the scene's key and the house light keys show what
   it does with each: On, Off, a level, or Leave (playing it doesn't touch that light). Tap one
   while holding to switch it between Leave and how the light is now. Only that setting changes, and
-  the hold then doesn't save or play. Tap within 3 s of pressing the scene's key, or it saves. (Off:
-  in the preset editor.)
+  the hold then doesn't save or play. Tap within 3 s of pressing the scene's key, or it saves.
+  For Off, hold the Off key: a tap switches a light between Off and Leave, and Off then doesn't play.
+  A house light you add starts as Off in Off, and as Leave in every other preset.
 - **Pin a house light:** hold its key 2 s (also on the Lights page). It gets a blue frame and a pin,
   and playing a preset, Off included, then leaves that light as it is. Its own key, House off and,
   for dimmers, Lights −/+ still work. Saving a preset doesn't change what it has for a pinned light. Hold
@@ -200,7 +204,7 @@ Page 2 (Lights):
   page for a few seconds (the name, then the IP; without Wi-Fi, the hotspot), or
   to let in someone waiting to sign in (it flashes **Auth sign-in**).
 - **Zones off** (page 1): takes every zone out of what's playing and keeps the
-  scene (only zones playing: Off). **House off** (page 1): every house light off, pinned ones too. When these
+  scene (only zones playing: the stage goes off; house lights stay as they are). **House off** (page 1): every house light off, pinned ones too. When these
   (or turning lights off one by one) leave everything off, the scene's key goes out and Off turns green.
 - **Revert** (page 2): drops the changes made by hand (single lights, faders) and
   goes back to what the playing presets set. **Undo save** (page 2): undoes the
@@ -214,7 +218,7 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
 24 characters.
 
 - **Presets:** a tap plays the preset with its fade when you let go (playing ones are green);
-  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays the moment it's pressed;
+  letting go between 0.4 and 3 s does nothing. Preset 1 is Off and plays when you let go, however long it was held;
   its key isn't green while a house light that isn't pinned is on.
   Hold any preset's key (not Off) 3 s to save what's playing into it (brightness, a combination
   and the house lights as they are included: the ones the preset sets, not the ones on Leave;
@@ -222,8 +226,15 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   (with Lights −/+ set to stay, the brightness stays and isn't saved into the preset).
   Within 30 s, with nothing changed on stage, holding it again undoes that save
   ("Hold to undo"); the Lights page has "Undo save" until the next save.
+  After a save, the key offers a name made from what's on (e.g. "Sermon+Choir",
+  "Zones 1-5" or "Center+Brick Wall") on blue that drains over 3 seconds: a tap takes it, another key or no tap keeps
+  the old name. Undoing the save brings the old name back. Edit a key has a Suggest button that
+  does the same. Settings > Stream Deck > Suggest preset names turns both off.
   While held, the key fills from the bottom (green) towards the save, or drains
   (orange) towards an undo, then flashes three times ("Saved" / "Undone").
+  A blank key held 3 s saves what's playing there as a new scene, named by what's on (or "New
+  scene"); holding it again within 30 s undoes that and the key is blank again. Nothing is saved
+  when nothing is on.
   Letting go once the key shows "Hold" cancels: nothing is saved, recalled or undone. Levels are
   stored past full (up to 400 %), so a brightened preset keeps its balance.
 - **Combining presets:** hold a preset's key and tap others to add them to what's
@@ -266,7 +277,7 @@ lights, and one colour for the command keys, with a reset per row and for all. T
 whichever reads better.
 
 **Lights page:** the deck's keys, live faders and the preset editor.
-**Edit a preset**, then tap its key.
+**Edit a key**, then tap it.
 The editor has name, fade, the channel levels, house lights, **Copy from stage**
 and **Copy … from** another preset (levels and house lights). While choosing
 a preset, the other function keys are dimmed and do nothing.

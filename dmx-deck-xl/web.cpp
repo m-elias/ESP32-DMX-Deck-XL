@@ -212,7 +212,7 @@ static void addSettingsRoutes() {
     sendJson(r, presets::limitsJson());
   });
   static const auto deckSettings = [] {
-    return "{\"maxBright\":" + String(deck::maxBrightness()) + ",\"corner\":" + String(deck::keyCorner()) +
+    return "{\"maxBright\":" + String(deck::maxBrightness()) + ",\"corner\":" + String(deck::keyCorner()) + ",\"names\":" + (deck::suggestNames() ? "true" : "false") +
            ",\"cols\":" + deck::keyColoursJson(false) + ",\"defs\":" + deck::keyColoursJson(true) + "}";
   };
   server.on("/api/settings/deck", HTTP_GET, [](AsyncWebServerRequest *r) {
@@ -221,6 +221,7 @@ static void addSettingsRoutes() {
   server.on("/api/settings/deck", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (r->hasParam("maxBright", true)) deck::setMaxBrightness(intArg(r, "maxBright", 50));
     if (r->hasParam("corner", true)) deck::setKeyCorner(intArg(r, "corner", 10));
+    if (r->hasParam("names", true)) deck::setSuggestNames(formArg(r, "names") == "1");
     for (int i = 0; i < deck::COLOURS; i++) {       // c0-c6 = "#rrggbb" (KeyColour); live: shown, not saved
       const String c = formArg(r, ("c" + String(i)).c_str());
       if (c.length() == 7 && c[0] == '#') deck::setKeyColour(i, strtoul(c.c_str() + 1, nullptr, 16), formArg(r, "live") != "1");
@@ -258,7 +259,7 @@ static void sendPresets(AsyncWebServerRequest *r, bool full) {
           st->part++;
           st->cur = !st->full ? String("}") :
               ",\"faces\":" + deck::facesJson() + ",\"page\":" + String(deck::page()) + ",\"locked\":" + (deck::locked() ? "true" : "false") +
-              ",\"hdev\":" + (house::enabled() ? house::devicesJson() : String("[]")) +
+              ",\"names\":" + (deck::suggestNames() ? "true" : "false") + ",\"hkeys\":" + String(house::houseKeys()) + ",\"kmap\":" + deck::keyMapJson() + ",\"hdev\":" + (house::enabled() ? house::devicesJson() : String("[]")) +
               ",\"hs\":" + (house::enabled() ? house::stateJson() : String("[]")) +
               ",\"hstep\":" + String(house::stepMs()) + "}";
           continue;
@@ -319,13 +320,47 @@ static void addPresetRoutes() {
       if (presets::combo() & ~2u) house::mergeInto(intArg(r, "n", 0), presets::combo() & ~2u, fresh);
       house::captureInto(intArg(r, "n", 0), presets::grandMaster() ? 100 : presets::master(), fresh);
     }
+    // Put it on this deck key (2-24, admin).
+    if (e.isEmpty() && intArg(r, "key", 0) && auth::roleOf(r) == auth::Role::Admin) e = deck::setKeyPreset(intArg(r, "key", 0), intArg(r, "n", 0));
     // Saved while previewed on stage: the stage now shows this preset.
     if (e.isEmpty() && formArg(r, "activate") == "1") presets::setActive(intArg(r, "n", 0));
-    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, false);
+    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, true);
+  });
+  // A name for these levels and house lights, "" = nothing to go by.
+  server.on("/api/presets/suggest", HTTP_POST, [](AsyncWebServerRequest *r) {
+    const int n = intArg(r, "n", 0);
+    if (!presets::canEdit(n, auth::roleOf(r))) { r->send(403, "text/plain", "Only the admin can edit this preset."); return; }
+    uint16_t lv[presets::CHANNELS] = {0};
+    const String csv = formArg(r, "levels");
+    for (int i = 0, from = 0; i < presets::CHANNELS && from < (int)csv.length(); i++) {
+      int c = csv.indexOf(',', from); if (c < 0) c = csv.length();
+      lv[i] = (uint16_t)constrain(csv.substring(from, c).toInt(), 0L, (long)presets::LEVEL_MAX); from = c + 1;
+    }
+    r->send(200, "text/plain", presets::suggest(n, lv, formArg(r, "house")));
+  });
+  server.on("/api/presets/delete", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (auth::roleOf(r) != auth::Role::Admin) { r->send(403, "text/plain", "Only the admin can delete presets."); return; }
+    const int n = intArg(r, "n", 0);
+    const String e = presets::remove(n);
+    if (e.length()) { r->send(400, "text/plain", e); return; }
+    deck::presetRemoved(n);
+    sendPresets(r, true);
+  });
+  // Deck keys: "key" 2-24 with "lights" (slots) = for these house lights. Restore: "map" (preset
+  // on each key) and "house" (the keys for house lights, as bits).
+  server.on("/api/deck/keys", HTTP_POST, [](AsyncWebServerRequest *r) {
+    String e;
+    if (r->hasParam("map", true)) e = deck::setKeyMap(formArg(r, "map"));
+    if (e.length()) {}
+    else if (r->hasParam("house", true)) house::setHouseKeys(strtoul(formArg(r, "house").c_str(), nullptr, 10));
+    else e = house::setKeyLights(intArg(r, "key", 0), formArg(r, "lights"));
+    if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, true);
   });
   server.on("/api/presets/undo", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (deck::locked() && auth::roleOf(r) != auth::Role::Admin) { r->send(423, "text/plain", "The deck is locked."); return; }
+    const int n = presets::undoPreset();
     const String e = presets::undo(auth::roleOf(r), "on the web");
+    if (e.isEmpty()) deck::saveUndone(n);
     if (e.length()) r->send(400, "text/plain", e); else sendPresets(r, false);
   });
   server.on("/api/house/config", HTTP_GET, [](AsyncWebServerRequest *r) {
@@ -410,7 +445,8 @@ void appMe(String &j, const auth::Who &who) {
 // The Deck's part of the backup: the same layout as before the shared web UI.
 void appBackup(String &j, bool secrets) {
   j += ",\"settings\":" + presets::settingsJson();
-  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner()) + ",\"deckColours\":" + deck::keyColoursJson(false);
+  j += ",\"deckMaxBright\":" + String(deck::maxBrightness()) + ",\"deckCorner\":" + String(deck::keyCorner()) + ",\"deckNames\":" + (deck::suggestNames() ? "true" : "false") + ",\"deckColours\":" + deck::keyColoursJson(false) +
+       ",\"deckHouseKeys\":" + String(house::houseKeys()) + ",\"deckKeys\":" + deck::keyMapJson();
   j += ",\"presets\":[";
   for (int n = 1; n <= presets::COUNT; n++) {
     const presets::Preset &s = presets::get(n);

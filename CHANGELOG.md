@@ -45,6 +45,23 @@ Updates over Wi-Fi keep all settings unless a version says otherwise.
 - Settings > Stream Deck: choose the key colours of scenes, zones and house lights (inactive and active) and
   of the command keys, shown on the deck while choosing; the text turns black or white to suit. By default zones are now a lighter
   grey and house lights teal.
+- Lights page, Edit a key: any key of rows 1-3 but Off can be a scene, a zone or house lights. Scenes and zones
+  can move between keys, stay saved without one, and can be deleted. Lights on the same key switch together.
+  30 presets (was 17). The layout is in backups; without one, today's layout is used.
+- Settings > House lights: a Demo switch per light. It then acts as a connected light and nothing is sent to
+  the real one; its address can be left empty until Demo is off.
+- Name suggestions: after a save on the deck, the key offers a name made from what's on ("Sermon+Choir",
+  "Zones 1-5", "Center+Brick Wall") for 3 seconds. A tap takes it; another key, or no tap, keeps the old name.
+  Edit a key has a Suggest button. Settings > Stream Deck turns both off.
+- A blank key on the deck: hold it 3 s to save what's playing there as a new scene, with a name filled in.
+  Undoing that save makes the key blank again, and the lights stay on.
+- Fix: with Lights −/+ set to stay, a house dimmer brighter than the Lights level came back too dim with a
+  saved scene. Scenes now store dimmers past 100 %, as they do stage lights.
+- The Off key plays when it's let go. Hold it and tap a house light to switch that light between Off and
+  Leave in Off. A house light you add starts as Off in Off (Leave in every other preset).
+- Edit a key: a new scene or zone is called "New scene" or "New zone" until you name it (was "Preset 25").
+- Fix: a tap on a zone that was the only thing playing didn't turn it off. That, and Zones off, now leave the
+  house lights as they are.
 - Lights page: scene and zone keys keep their own colours while editing.
 - Preset names can be up to 24 characters (was 14): up to three lines on a key.
 - The pinned "In use" chip shows Ethernet, or Wi-Fi with the network it's on (also on backup) and

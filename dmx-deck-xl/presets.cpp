@@ -4,6 +4,7 @@
 #include "dmx.h"
 #include "src/webui/net.h"            // jsonEscape
 #include "house.h"
+#include "autoname.h"
 #include <Preferences.h>
 #include <mutex>
 
@@ -452,7 +453,8 @@ static void recallMask(uint32_t mask, int lead, bool keepTrim, int fadeDs, bool 
 }
 
 // Add n to what's playing, or take it out if it's in (deck: hold a lit key and tap
-// others; web: long-press). Off always plays alone; taking out the last one does nothing.
+// others; web: long-press). Off always plays alone; taking out the last zone is Off for the stage
+// (the last scene: nothing).
 void toggle(int n) {
   if (n < 1 || n > COUNT) return;
   if (n == 1) { recall(1); return; }
@@ -466,7 +468,7 @@ void toggle(int n) {
     return;
   }
   const uint32_t m = base ^ pbit(n);
-  if (!m) return;
+  if (!m) { if (isZone(n)) recallMask(pbit(1), 1, false, -1, false); return; }   // the only zone: Off, house lights as they are
   if (m & pbit(n)) recallMask(m, n, true, -1, !isZone(n));      // added: it leads
   else {                                                      // taken out: lead is another one
     int lead = s_active;
@@ -506,7 +508,7 @@ void zonesOff() {
   const uint32_t m = s_combo & ~s_zones;
   if (!anyZonePlaying()) return;
   s_out |= zonesIn(m);                                        // also the ones in the scene
-  if (!(m & ~pbit(1))) { recall(1); return; }                 // only zones were playing: Off
+  if (!(m & ~pbit(1))) { recallMask(pbit(1), 1, false, -1, false); return; }   // only zones were playing: Off, house lights as they are
   int lead = s_active;
   if (!(m & pbit(lead))) for (lead = COUNT; lead > 1 && !(m & pbit(lead)); lead--) {}
   recallMask(m, lead, true, -1, false);
@@ -533,6 +535,138 @@ bool blank(int n) {
   if (!prefs.isKey(key)) return true;
   for (uint16_t l : s_preset[n - 1].level) if (l) return false;
   return house::allLeave(n);
+}
+bool unused(int n) {
+  if (n < 2 || n > COUNT) return false;
+  Preset d; defaults(n, d);
+  for (uint16_t l : s_preset[n - 1].level) if (l) return false;
+  return !strcmp(d.name, s_preset[n - 1].name) && house::allLeave(n);
+}
+// ---- a name from what's on ----
+// Not named yet: "Preset 7", "New scene", "New zone" ("New zone 2").
+static bool unnamed(int n) {
+  const char *s = s_preset[n - 1].name;
+  Preset d; defaults(n, d);
+  return !strcmp(s, d.name) || !strncmp(s, "New scene", 9) || !strncmp(s, "New zone", 8);
+}
+// Zones (not n) whose lights are all on in lv, as bits; not one that's all in another of them.
+static uint32_t zonesLit(int n, const uint16_t *lv) {
+  uint32_t z = 0;
+  auto has = [](int a, int i) { return s_preset[a - 1].level[i] > 0; };
+  for (int m = 2; m <= COUNT; m++) {
+    if (m == n || !isZone(m) || unnamed(m)) continue;
+    bool any = false, all = true;
+    for (int i = 0; i < s_count; i++) if (has(m, i)) { any = true; all &= lv[i] > 0; }
+    if (any && all) z |= pbit(m);
+  }
+  const uint32_t lit = z;
+  for (int a = 2; a <= COUNT; a++) for (int b = 2; b <= COUNT && (z & pbit(a)); b++) {
+    if (a == b || !(lit & pbit(b))) continue;
+    bool in = true, same = true;
+    for (int i = 0; i < s_count; i++) { if (has(a, i) && !has(b, i)) in = false; same &= has(a, i) == has(b, i); }
+    if (in && (!same || b < a)) z &= ~pbit(a);
+  }
+  return z;
+}
+static String nameFrom(int n, const autoname::Parts &scenes, uint32_t zones, const uint16_t *lv, const std::vector<autoname::Item> &lights) {
+  std::vector<autoname::Item> v;
+  const bool byLight = scenes.empty() && !zones;           // no scene or zone in it: the lights' own names
+  if (!byLight) { for (int m = 2; m <= COUNT; m++) if (isZone(m) && m != n && !unnamed(m)) v.push_back({s_preset[m - 1].name, (zones & pbit(m)) != 0});
+                  if (n >= 2 && (zones & pbit(n))) v.push_back({s_preset[n - 1].name, true}); }
+  else for (int i = 0; i < s_count; i++) if (s_chName[i].length()) v.push_back({s_chName[i].c_str(), lv[i] > 0});
+  std::string s = byLight ? autoname::make(scenes, v, lights, PRESET_NAME_MAX, "light", "lights")
+                          : autoname::make(scenes, v, lights, PRESET_NAME_MAX);
+  if (s.empty()) return "";
+  const std::string base = s;                              // another preset's name already: "Sermon 2"
+  for (int k = 2; k < 100; k++) {
+    bool taken = false;
+    for (int m = 1; m <= COUNT; m++) taken |= m != n && s == s_preset[m - 1].name;
+    if (!taken) break;
+    const std::string no = " " + std::to_string(k);
+    s = autoname::cut(base, PRESET_NAME_MAX - no.size()) + no;
+  }
+  return String(s.c_str());
+}
+String suggestStage(int n) {
+  if (n < 2 || n > COUNT) return "";
+  const uint32_t from = s_combo & ~pbit(1);
+  if (from == pbit(n) && !unnamed(n)) return "";           // saved into itself: it has its name
+  uint16_t lv[CHANNELS] = {0};
+  autoname::Parts scenes; uint32_t zones = 0, named = 0;
+  auto add = [&](const uint16_t *l) { for (int i = 0; i < s_count; i++) lv[i] = max(lv[i], l[i]); };
+  for (int m = 2; m <= COUNT; m++) {
+    if (!(from & pbit(m))) continue;
+    if (unnamed(m)) add(s_preset[m - 1].level);            // no name to use: the zones in it
+    else if (isZone(m)) zones |= pbit(m);
+    else { scenes.push_back(s_preset[m - 1].name); named |= pbit(m); }
+  }
+  if (!from) {                                             // only lights turned on by hand
+    portENTER_CRITICAL(&fmux);
+    for (int i = 0; i < s_count; i++) lv[i] = f_to[i] > 0 ? 255 : 0;
+    portEXIT_CRITICAL(&fmux);
+  }
+  return nameFrom(n, scenes, zones | zonesLit(n, lv), lv, house::nameLights(n, blank(n), named));
+}
+String suggest(int n, const uint16_t *levels, const String &house) {
+  if (n < 2 || n > COUNT) return "";
+  return nameFrom(n, {}, zonesLit(n, levels), levels, house::nameLights(house));
+}
+void makeScene(int n) {
+  if (n < 2 || n > COUNT || !isZone(n)) return;
+  std::lock_guard<std::mutex> lk(mtx);
+  s_zones &= ~pbit(n); prefs.putUInt("zones", s_zones);
+}
+String newName() {
+  for (int k = 1;; k++) {
+    const String s = k == 1 ? String("New scene") : "New scene " + String(k);
+    bool taken = false;
+    for (const Preset &p : s_preset) taken |= s == p.name;
+    if (!taken) return s;
+  }
+}
+bool anyOn() {
+  bool on = false;
+  portENTER_CRITICAL(&fmux);
+  for (int i = 0; i < s_count; i++) on |= f_engaged ? f_to[i] >= 0.5f : dmx::get(s_first + i) > 0;
+  portEXIT_CRITICAL(&fmux);
+  return on || house::unpinnedOn();
+}
+void rename(int n, const String &name) {
+  if (n < 2 || n > COUNT || !name.length()) return;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    strlcpy(s_preset[n - 1].name, name.c_str(), sizeof(s_preset[n - 1].name));
+    store(n);
+  }
+  s_version++;
+  logf("preset %d named \"%s\" on the deck", n, name.c_str());
+}
+
+String remove(int n) {
+  if (n < 2 || n > COUNT) return "Off can't be deleted.";
+  const String name = s_preset[n - 1].name;
+  {
+    std::lock_guard<std::mutex> lk(mtx);
+    defaults(n, s_preset[n - 1]);
+    char key[4];
+    for (char c : {'s', 'l'}) { snprintf(key, sizeof(key), "%c%d", c, n); if (prefs.isKey(key)) prefs.remove(key); }
+    storeIn(n, 0);
+    for (int m = 2; m <= COUNT; m++) if (s_in[m] & pbit(n)) storeIn(m, s_in[m] & ~pbit(n));
+    if (s_zones & pbit(n)) { s_zones &= ~pbit(n); prefs.putUInt("zones", s_zones); }
+    house::forget(n);
+    if (s_undoN == n) s_undoN = 0;
+  }
+  // Playing: it's no longer part of that, but the lights stay.
+  s_out &= ~pbit(n); s_trimD[n] = 0;
+  s_lastCombo &= ~pbit(n); if (s_lastPreset == n) s_lastPreset = 1;
+  if (s_combo & pbit(n)) {
+    s_combo &= ~pbit(n); s_manual = true;
+    if (s_active == n) for (s_active = COUNT; s_active > 0 && !(s_combo & pbit(s_active)); s_active--) {}
+  }
+  if (n == s_savedPreset || (s_savedCombo & pbit(n))) rememberPreset(s_active ? s_active : 1, s_combo & (s_combo - 1) ? s_combo : 0);
+  s_version++; s_stageChanges++;
+  logf("preset %d \"%s\" deleted", n, name.c_str());
+  return "";
 }
 void lookChanged() { s_version++; s_stageChanges++; }        // (a hold then saves, not undoes)
 void saveFromStage(int n, const char *where) {
@@ -640,8 +774,15 @@ String undo(auth::Role role, const char *where) {
     s_undoN = 0;
   }
   logf("preset %d \"%s\": save undone %s", n, s_preset[n - 1].name, where);
-  // On stage now: show the restored version.
-  if (playing(n) && dmx::mode() != dmx::Mode::Console) recallMask(s_combo, s_active, true);
+  // It was blank before that save: the lights stay as they are. Else, on stage now: show the restored version.
+  if (unused(n)) {
+    if (playing(n)) {
+      s_combo &= ~pbit(n); s_manual = true;
+      if (s_active == n) for (s_active = COUNT; s_active > 0 && !(s_combo & pbit(s_active)); s_active--) {}
+      rememberPreset(s_active ? s_active : 1, s_combo & (s_combo - 1) ? s_combo : 0);
+    }
+  }
+  else if (playing(n) && dmx::mode() != dmx::Mode::Console) recallMask(s_combo, s_active, true);
   s_version++;
   return "";
 }
@@ -856,6 +997,7 @@ bool jsonPart(auth::Role role, int part, String &out) {
   out += ",\"levels\":" + levelsJson(s.level);
   out += ",\"fade\":" + (s.fadeDs == FADE_DEFAULT ? String("null") : String(s.fadeDs / 10.0, 1));
   out += ",\"op\":" + String(s.operatorEdit ? "true" : "false") + ",\"zone\":" + String(isZone(n) ? "true" : "false");
+  if (unused(n)) out += ",\"free\":true";
   out += ",\"edit\":" + String(canEdit(n, role) ? "true" : "false") + ",\"house\":" + house::lookJson(n) +
          (n == 1 && role == auth::Role::Admin && house::any() ? ",\"hedit\":true" : "") + "}";
   return true;

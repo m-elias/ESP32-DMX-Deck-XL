@@ -1,7 +1,7 @@
 // ESP32-DMX-Deck-XL — presets and DMX channel settings
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// 17 presets. Preset 1 is Off (all zero, fixed). Each other preset is a scene or
+// 30 presets. Preset 1 is Off (all zero, fixed). Each other preset is a scene or
 // a zone: on the deck's page 1, row 1 has Off and the first 7 scenes, row 2 the
 // first 8 zones (both in preset order). A tap on a scene plays it alone; a tap on
 // a zone adds it to what's playing, or takes it out.
@@ -17,7 +17,7 @@
 
 namespace presets {
 
-constexpr int COUNT    = 17;
+constexpr int COUNT    = 30;          // more than the deck has keys (deck::setKeyPreset puts them on keys); 30 at most (bit masks)
 constexpr int CHANNELS = 48;           // most channels (array size); channels() is how many are used
 constexpr int CHANNELS_DEFAULT = 16;
 constexpr int PRESET_NAME_MAX = 24;      // three lines on a 96 px deck key, when its words fit them
@@ -45,6 +45,16 @@ bool canEdit(int n, auth::Role role);
 // zone: 1 = zone, 0 = scene, -1 = unchanged (admin only, like operatorEdit).
 String save(int n, const String &name, const uint16_t *levels, uint16_t fadeDs,
             int operatorEdit, auth::Role role, int zone = -1);
+// Names made from what's on (autoname.h), "" = none to offer. suggestStage: for saving the stage into
+// preset n, asked before the save. suggest: for levels and house lights as the web page has them.
+String   suggestStage(int n);
+String   suggest(int n, const uint16_t *levels, const String &house);
+void     makeScene(int n);          // n is unused: it's going to be a scene
+String   newName();                 // "New scene", "New scene 2"..: one that isn't taken
+bool     anyOn();                   // something is on: a stage light, or a house light that isn't pinned
+void     rename(int n, const String &name);   // only the name; undoing the last save still works, and puts the old one back
+bool     unused(int n);           // blank, with its default name: free for a new one
+String   remove(int n);           // delete it: blank again, out of what's playing (the lights stay as they are)
 bool     isZone(int n);           // preset n is a zone (never Off)
 uint32_t zones();                 // bit n = preset n is a zone
 

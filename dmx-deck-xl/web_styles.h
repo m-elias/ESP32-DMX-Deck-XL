@@ -86,10 +86,16 @@ a.dkey.other{color:#bbb;}
 .toolbar .modeseg{flex:0 1 360px; margin:0;}
 .toolbar .tb-row{display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px;}
 .toolbar .tb-prev{flex:1 1 100%; order:9; max-width:460px; margin:4px auto 0;}
+#typeSeg{margin:0;}
+#typeSeg button{min-height:48px;}
+.onkey{display:flex; align-items:center; gap:12px; margin:12px 0 4px;}
+.onkey label{flex:none; margin:0;}
+.onkey select{flex:1; min-width:0; margin:0;}
 .toolbar .tb-prev .hint{margin:4px 0 0; text-align:center;}
 .toolbar .touch-button{width:auto; margin:0; min-height:48px; padding:10px 18px;}
 .toolbar .tb-what{color:#dde2e8; text-align:center;}
 .toolbar .tb-what small{display:block; color:#93a0b3; font-size:.85em;}
+.toolbar #tbUndo{flex-basis:100%;}
 .toolbar .ed-note{flex-basis:100%; text-align:center; margin:0; min-height:0;}
 .toolbar .ed-note:empty{display:none;}
 .toolbar.edit-mode,#fadersCard.edit-mode,#deckCard.edit-mode{box-shadow:inset 0 0 0 2px #e0a030;}
@@ -141,11 +147,12 @@ input.cred:-webkit-autofill,input.cred:-webkit-autofill:focus{-webkit-box-shadow
 .hsave{margin-top:18px; padding-top:16px; border-top:1px solid #3a4658;}
 /* The House lights card is one column of the card flow (at most about 600 px), so a
    light's settings take three rows: type; name and address; lowest and buttons. */
-.hset{display:grid; grid-template-columns:14px 1fr 1fr; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid #2d3848;}
+.hset{display:grid; grid-template-columns:14px minmax(0,1fr) minmax(0,1fr); gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid #2d3848;}
 .hset input,.hset select{margin:0; min-width:0; width:100%;}
 .hset select{padding-left:12px;}
 @media all{
-  .hset select{grid-column:2 / 4; grid-row:1;}
+  .hset .htype{grid-column:2 / 4; grid-row:1; display:flex; gap:12px;}
+  .hset .htype select{flex:1;}
   .hset .hn{grid-column:2; grid-row:2;}
   .hset .hnode{grid-column:3; grid-row:2;}
   .hset .hmin{grid-column:2; grid-row:3;}
@@ -156,8 +163,10 @@ input.cred:-webkit-autofill,input.cred:-webkit-autofill:focus{-webkit-box-shadow
 .hset .hbtns{display:flex; gap:4px;}
 .hset .hbtns button{width:44px; height:44px; border:1px solid #3a4658; background:#121a26; color:#d5dbe2; border-radius:8px; font-size:1em;}
 .hset .hbtns button:disabled{opacity:.35;}
+.hset .hdemo{display:flex; align-items:center; gap:10px; flex:none; margin:0; cursor:pointer;}
+.hset .hdemo input{width:26px; height:26px; flex:none;}
 .hset .hmin{display:flex; align-items:center; gap:6px; white-space:nowrap; color:#93a0b3;}
-.hset .hmin input{width:78px; flex:none; padding-left:12px; padding-right:8px;}
+.hset .hmin input{width:78px; flex:0 1 78px; min-width:44px; padding-left:8px; padding-right:4px;}
 .hdot{color:#5a6676; font-size:1.1em; cursor:default;}
 .hdot.on{color:#2ecc71;}
 .strips.cols{grid-template-columns:repeat(var(--n,8),minmax(0,1fr))}
