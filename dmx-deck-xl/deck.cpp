@@ -57,7 +57,7 @@ static std::atomic<uint32_t> s_holdStart{0};         // millis() the preset key 
 static std::atomic<int>  s_savedKey{-1};
 static std::atomic<uint32_t> s_savedAt{0};
 static std::atomic<int>  s_undoneKey{-1};
-// After a save, the key offers a name made from what's on ("Rename?" and the name in turn) for
+// After a save, the key offers a name made from what's on (on blue that drains) for
 // RENAME_MS from when it's let go: a tap takes it; another key, or no tap, keeps the old name.
 static constexpr uint32_t RENAME_MS = 3000, SAVED_MS = 1000;   // SAVED_MS: "Saved" first
 static std::atomic<bool> s_suggest{true};
@@ -302,9 +302,12 @@ Face faceFor(int k, bool web) {
     const bool justSaved = s_savedKey == k, justUndone = s_undoneKey == k;
     const uint32_t ra = s_renAt;
     if (!web && s_renKey == k && ra && (int32_t)(millis() - ra) >= 0) {
-      const bool ask = (millis() - ra) % 1500 < 600;
-      strlcpy(f.text, ask ? "Rename?" : s_renName, sizeof(f.text));
-      f.bg = ask ? 0x1F6FB5 : 0xFFFFFF; f.fg = ask ? 0xFFFFFF : 0x000000;
+      // The new name, still, on blue that drains as the time runs out.
+      const float left = constrain(1.f - (float)(millis() - ra) / RENAME_MS, 0.f, 1.f);
+      strlcpy(f.text, s_renName, sizeof(f.text));
+      f.bg = 0x26303F; f.fg = 0xFFFFFF; f.fillBg = 0x1F6FB5;
+      f.fill = (uint8_t)lroundf(left * 255);
+      f.fill = f.fill / 16 * 16 + (f.fill ? 15 : 0);
       return f;
     }
     if ((justSaved || justUndone) && millis() - s_savedAt < 1500) {

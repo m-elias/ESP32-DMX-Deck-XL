@@ -226,8 +226,8 @@ up to 3 lines of about 7 characters, on the 96 px keys. Preset names can be up t
   (with Lights −/+ set to stay, the brightness stays and isn't saved into the preset).
   Within 30 s, with nothing changed on stage, holding it again undoes that save
   ("Hold to undo"); the Lights page has "Undo save" until the next save.
-  After a save, the key offers a name made from what's on ("Rename?", then e.g. "Sermon+Choir",
-  "Zones 1-5" or "Center+Brick Wall") for 3 seconds: a tap takes it, another key or no tap keeps
+  After a save, the key offers a name made from what's on (e.g. "Sermon+Choir",
+  "Zones 1-5" or "Center+Brick Wall") on blue that drains over 3 seconds: a tap takes it, another key or no tap keeps
   the old name. Undoing the save brings the old name back. Edit a key has a Suggest button that
   does the same. Settings > Stream Deck > Suggest preset names turns both off.
   While held, the key fills from the bottom (green) towards the save, or drains
