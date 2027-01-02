@@ -180,6 +180,7 @@ static void checkHand(int s) {
   commanded(s, l.on, l.level);                 // the new state is the one to compare with now
   if (dim && s_scaled[s])                       // Lights -/+ and saving start from it
     s_base[s] = l.on ? (s_master > 0 ? l.level * 100.0f / s_master : l.level) : 0;
+  presets::stageTouched();
   if (!s_ctrl[s]) return;                       // not the preset's: nothing was changed in it
   logf("%s changed at the light (%s)", s_dev[s].name, l.on ? (dim ? (String(lroundf(l.level / 2.55f)) + " %").c_str() : "on") : "off");
   presets::markManual();
@@ -541,6 +542,7 @@ void set(int slot, int value) {
   std::lock_guard<std::mutex> lk(mtx);
   if (!s_dev[slot].type) return;
   want(slot, value > 0, value, 0);
+  presets::stageTouched();
   s_was[slot] = 0;
   // Changing a light the playing preset sets: the preset key shows it was changed by hand.
   if (s_ctrl[slot]) presets::markManual();
@@ -646,6 +648,7 @@ void deckTap(int i) {
     s_scaled[s] = true; s_base[s] = 255; s_was[s] = 0;
     want(s, true, constrain(lroundf(s_base[s] * s_master / 100.0f), KEY_ON_MIN, 255), 0);
   }
+  presets::stageTouched();
   if (anyOn) presets::checkOff();
   logf("deck: %s turned %s", s_dev[sl[0]].name, anyOn ? "off" : "on");
 }
@@ -686,6 +689,7 @@ void deckPin(int i) {
   bool any = false;
   for (int j = 0; j < n; j++) any |= s_pin[sl[j]];
   for (int j = 0; j < n; j++) { s_pin[sl[j]] = !any; if (!any) s_ctrl[sl[j]] = false; }
+  presets::stageTouched();                     // it changes what a save takes in
   logf("deck: %s %s", s_dev[sl[0]].name, any ? "unpinned: presets set it again" : "pinned: presets leave it alone");
 }
 
@@ -722,6 +726,7 @@ void allOff() {
     want(s, false, 0, 0);
     if (s_dev[s].type == Dimmer && s_scaled[s]) s_base[s] = 0;
   }
+  presets::stageTouched();
   presets::checkOff();
   logf("deck: all house lights off");
 }

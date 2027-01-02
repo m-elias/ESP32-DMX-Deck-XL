@@ -799,6 +799,7 @@ bool atMax() {
   return m;
 }
 bool manual() { return s_manual; }
+void stageTouched() { s_stageChanges++; }
 void markManual() { if (s_active) { s_manual = true; s_stageChanges++; } }
 
 // atMaster: v is the level at master 100 %, so it comes on at the brightness now, like a preset.

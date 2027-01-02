@@ -73,6 +73,7 @@ bool   undoReady(int n);          // holding preset n now would undo (for the ke
 void liveSet(int i, uint8_t v, bool atMaster = false);
 void channelToggle(int i);        // a light's own key: on at the master's brightness, or off
 bool manual();                    // the stage was changed by hand since the last recall
+void stageTouched();              // a light on stage changed (also one no preset sets): holding the key just saved saves again
 void markManual();                // a light the playing preset sets was changed by hand (house lights)
 bool atMax();                     // Brighter can't go further (every lit channel is at full)
 bool grandMaster();               // Lights -/+ stays across presets
