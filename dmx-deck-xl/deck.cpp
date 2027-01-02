@@ -1139,7 +1139,7 @@ static void deckTask(void *) {
       if (down && held >= SAVE_HOLD_MS) {
         if (dmx::mode() != dmx::Mode::Console && !s_locked) {
           const int n = presetForKey(hk);
-          s_renKey = -1; s_renTap = false;
+          s_renKey = -1; s_renTap = false; s_failKey = -1;      // (an earlier refusal goes by s_savedAt too)
           if (emptyKey(hk)) saveNew(hk);
           else if (presets::undoByHold(n)) { s_undoneKey = hk; s_savedKey = -1; saveUndone(n); }
           else {
